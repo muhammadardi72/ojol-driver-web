@@ -69,6 +69,8 @@ export async function syncDriverPresence() {
     plate: S.plate,
     online: Boolean(S.online && S.authed),
     coord: [...DRV_COORDS],
+    gpsLiveActive: Boolean(S.gpsLiveActive),
+    gpsAccuracyM: Number(S.gpsAccuracyM || 10),
     svcOn: { ...S.svcOn },
     radiusKm: Number(S.radiusKm || 0),
     updatedAt: Date.now()
@@ -117,7 +119,6 @@ export function subscribeSearchingOrders(onMatch) {
     if (!orderData || orderData.dispatchStatus !== 'searching') return;
     if (seen.has(orderData.id)) return;
     if (!S.authed || !S.online) return;
-    if (S.order && S.order.status !== 'done') return;
     if (!S.svcOn[orderData.svc]) return;
 
     const distKm = orderData.pickupCoord ? haversineKm(DRV_COORDS, orderData.pickupCoord) : (orderData.pk || 0.5);

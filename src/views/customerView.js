@@ -35,7 +35,7 @@ export function renderCustomerView(activeCustomerOrder) {
 
     <div class="card">
       <h2>Kirim Order Baru ke Antrean Firestore</h2>
-      <div class="sm muted" style="margin-bottom:8px">Order yang dibuat di sini akan masuk ke antrean <code>orders</code> berstatus <b>searching</b> dan langsung berdering di layar driver yang sedang ON:</div>
+      <div class="sm muted" style="margin-bottom:8px">Order yang dibuat di sini akan masuk ke antrean <code>orders</code> berstatus <b>searching</b> dan langsung berdering di layar driver (atau masuk ke antrean beruntun jika driver sedang mengantar):</div>
       ${ORDERS_POOL.map((tpl, idx) => `
         <div class="li">
           <span class="ico">${ic(tpl.svc === 'food' ? 'food' : (tpl.svc === 'instant' ? 'box' : 'bike'), 17)}</span>

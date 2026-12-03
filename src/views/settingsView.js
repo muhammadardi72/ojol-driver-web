@@ -15,7 +15,7 @@ export function renderSettingsView() {
         <div class="grow">
           <div class="row" style="gap:6px"><b style="font-size:15px">${S.name}</b><span class="chip blue">${tier.name}</span></div>
           <div class="sm muted">${S.plate} · ★ ${rt(S.rating)} · ${S.email}</div>
-          <div class="sm muted">Login: ${S.authProvider} · Dispatch: ${S.dispatchConnected ? 'Firestore Aktif' : 'Mode Siaga'}</div>
+          <div class="sm muted">GPS: ${S.gpsLiveActive ? `Live (±${S.gpsAccuracyM}m)` : 'Siaga'} · Wake Lock: ${S.wakeLockActive ? 'Aktif' : (S.keepScreenOn ? 'Siaga' : 'Nonaktif')} · ${S.networkOnline ? 'Online' : 'Offline Mode'}</div>
         </div>
       </div>
       <div class="rate-grid">
@@ -71,7 +71,7 @@ export function renderSettingsView() {
       <h2>Fitur Pintar Mitra (Orisinal)</h2>
       <div class="li">
         <span class="ico">${ic('bolt', 16)}</span>
-        <span class="t"><b>Sambar Otomatis</b><span>Ambil order Firestore sesuai radius & layanan secara instan</span></span>
+        <span class="t"><b>Sambar Otomatis</b><span>Ambil order Firestore & antrean beruntun secara instan</span></span>
         ${sw(S.smartTools.sambarOtomatis, 'toggle-smart', 'sambarOtomatis')}
       </div>
       <div class="li">
@@ -81,7 +81,7 @@ export function renderSettingsView() {
       </div>
       <div class="li">
         <span class="ico">${ic('gift', 16)}</span>
-        <span class="t"><b>Mode Hemat Komisi</b><span>Potongan aplikasi ringan di jam non-sibuk</span></span>
+        <span class="t"><b>Mode Hemat Komisi</b><span>Tambahan diskon potongan aplikasi +10%</span></span>
         ${sw(S.smartTools.hematKomisi, 'toggle-smart', 'hematKomisi')}
       </div>
       <div class="li">
@@ -97,7 +97,7 @@ export function renderSettingsView() {
     </div>
 
     <div class="card">
-      <h2>Tampilan & Layar</h2>
+      <h2>Tampilan, Layar & Sinkronisasi</h2>
       <div class="li">
         <span class="ico">${ic('layers', 16)}</span>
         <span class="t"><b>Tema Liquid Glass</b><span>Otomatis, Terang, atau Gelap</span></span>
@@ -109,8 +109,13 @@ export function renderSettingsView() {
       </div>
       <div class="li">
         <span class="ico">${ic('bolt', 16)}</span>
-        <span class="t"><b>Layar Tetap Menyala</b><span>Cegah layar redup saat navigasi</span></span>
+        <span class="t"><b>Layar Tetap Menyala (Wake Lock)</b><span>Cegah layar redup / mati saat navigasi</span></span>
         ${sw(S.keepScreenOn, 'toggle-keep', 'Tetap Nyala')}
+      </div>
+      <div class="li">
+        <span class="ico">${ic('check', 16)}</span>
+        <span class="t"><b>Sinkronisasi Antrean Offline</b><span>${S.pendingSyncCount} catatan menunggu unggah</span></span>
+        <button class="btn sm ghost" data-act="sync-offline-now">Sync Sekarang</button>
       </div>
     </div>
 

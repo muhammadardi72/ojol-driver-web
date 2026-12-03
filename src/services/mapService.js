@@ -251,13 +251,16 @@ export async function fitNavMap(prog = 0, lockDriver3D = true, puckHtml = '', on
   const startCoord = o.driverPos || DRV_COORDS;
   let activeLegStops = [startCoord];
   let upcomingStops = [];
+  let targetCoordForGeofence = null;
 
   if (o.isMulti && Array.isArray(o.waypoints)) {
     const curWp = o.waypoints[o.wpIdx];
+    targetCoordForGeofence = curWp.coord;
     activeLegStops = [startCoord, curWp.coord];
     upcomingStops = o.waypoints.slice(o.wpIdx).map(w => w.coord);
   } else {
     const isPickup = o.status === 'to_pickup' || o.status === 'at_pickup';
+    targetCoordForGeofence = isPickup ? o.pCoord : o.dCoord;
     activeLegStops = isPickup ? [startCoord, o.pCoord] : [o.pCoord, o.dCoord];
     upcomingStops = isPickup ? [o.pCoord, o.dCoord] : [o.dCoord];
   }
@@ -270,6 +273,16 @@ export async function fitNavMap(prog = 0, lockDriver3D = true, puckHtml = '', on
   activeLegCoords = activeRouted.coords;
   navLayerGroup.clearLayers();
   navDriverMarker = null;
+
+  if (targetCoordForGeofence) {
+    L.circle(targetCoordForGeofence, {
+      radius: 50,
+      color: '#28CD41',
+      weight: 1.5,
+      fillColor: '#28CD41',
+      fillOpacity: 0.14
+    }).addTo(navLayerGroup);
+  }
 
   if (activeRouted.steps && activeRouted.steps.length) {
     const sIdx = Math.min(activeRouted.steps.length - 1, Math.floor(prog * activeRouted.steps.length));
@@ -313,6 +326,7 @@ export async function fitNavMap(prog = 0, lockDriver3D = true, puckHtml = '', on
 
   const sampled = samplePolylineByDistance(activeLegCoords, Math.max(0, Math.min(1, prog)));
   S.navBearing = sampled.bearing;
+  if (S.order) S.order.driverPos = [...sampled.coord];
   const drvIcon = L.divIcon({ className: '', html: puckHtml, iconSize: [38, 38], iconAnchor: [19, 19] });
   navDriverMarker = L.marker(sampled.coord, { icon: drvIcon }).addTo(navLayerGroup);
 
@@ -330,10 +344,20 @@ export function updateNavDriverStep(prog) {
   if (!activeLegCoords.length || !navMap || !navDriverMarker) return;
   const sampled = samplePolylineByDistance(activeLegCoords, prog);
   S.navBearing = sampled.bearing;
+  if (S.order) S.order.driverPos = [...sampled.coord];
   navDriverMarker.setLatLng(sampled.coord);
   navMap.setView(sampled.coord, S.is3DNav ? 16.35 : 15.5, { animate: false });
   apply3DHeadingCamera(sampled.bearing, true);
 }
 
+export function syncLiveDriverMarkerOnNav(coord) {
+  if (!navMap || !navDriverMarker || !Array.isArray(coord)) return;
+  navDriverMarker.setLatLng(coord);
+  if (S.simRunning) return;
+  navMap.setView(coord, S.is3DNav ? 16.35 : 15.5, { animate: false });
+  apply3DHeadingCamera(S.navBearing, true);
+}
+
+export function getActiveLegCoords() { return activeLegCoords; }
 export function getHomeMap() { return homeMap; }
 export function getNavMap() { return navMap; }

@@ -14,7 +14,7 @@ export function renderEarningsView() {
   const bars = ['05', '08', '11', '14', '17', '20'].map((l, i) => ({ l, v: Math.round(S.slots[i] * mult), cur: i === slotIdx() }));
   const top = Math.ceil(Math.max(...bars.map(b => b.v), 1) / 50000) * 50000;
 
-  return hdr('Pendapatan & Golongan') + `
+  return hdr('Pendapatan & Settlement') + `
   <div class="body pad">
     <div class="period-tabs">
       <button class="period-tab ${S.earnPeriod === 'today' ? 'on' : ''}" data-act="set-period" data-v="today">Hari Ini</button>
@@ -34,11 +34,22 @@ export function renderEarningsView() {
     </div>
 
     <div class="card">
+      <div class="between-h">
+        <h2>Rekonsiliasi Tunai vs QRIS</h2>
+        <span class="chip blue">Diskon Komisi ${curTier.feeDiscountPct + (S.smartTools.hematKomisi ? 10 : 0)}%</span>
+      </div>
+      <div class="today-grid" style="background:var(--surface-2);color:var(--fg)">
+        <div><small class="muted">Tunai Dipegang Driver</small><div class="num" style="font-weight:800;color:var(--sun-ink)">${fmt(Math.round(S.settlementCashToday * mult))}</div></div>
+        <div><small class="muted">QRIS Masuk Saldo</small><div class="num" style="font-weight:800;color:#1B8A38">${fmt(Math.round(S.settlementQrisToday * mult))}</div></div>
+      </div>
+    </div>
+
+    <div class="card">
       <h2>Rincian Komponen Pendapatan</h2>
       <div class="li"><span class="ico">${ic('bike', 16)}</span><span class="t"><b>Tarif Dasar Perjalanan</b><span>Akumulasi jarak & durasi</span></span><span class="amt pos num">${fmt(tBase)}</span></div>
       <div class="li"><span class="ico">${ic('gift', 16)}</span><span class="t"><b>Bonus Insentif & Poin</b><span>Target harian & jam sibuk</span></span><span class="amt pos num">${fmt(tBonus)}</span></div>
       <div class="li"><span class="ico">${ic('star', 16)}</span><span class="t"><b>Tip Pelanggan (100% Mitra)</b><span>Tanpa potongan komisi</span></span><span class="amt pos num">${fmt(tTips)}</span></div>
-      <div class="li"><span class="ico">${ic('ticket', 16)}</span><span class="t"><b>Potongan Biaya Platform</b><span>Sesuai status Hemat Komisi</span></span><span class="amt neg num">${fmt(tPot)}</span></div>
+      <div class="li"><span class="ico">${ic('ticket', 16)}</span><span class="t"><b>Potongan Biaya Platform</b><span>Diskon golongan ${curTier.name}</span></span><span class="amt neg num">${fmt(tPot)}</span></div>
     </div>
 
     <div class="card">

@@ -1,14 +1,15 @@
 import './styles/app.css';
 import {
   S, SVC, DRV_COORDS, DEST_PRESETS, ORDERS_POOL,
-  fmt, nowT, slotIdx, setDriverCoords
+  fmt, km1, nowT, slotIdx, setDriverCoords, computeEffectiveFee
 } from './state/store.js';
 import {
   FIREBASE_CONFIG, firebaseEmailLogin, firebaseEmailRegister, firebaseGoogleSignIn, firebaseSignOut
 } from './config/firebase.js';
 import { playRingtonePreview } from './services/audio.js';
 import {
-  isDarkEffective, initHomeLeaflet, initNavLeaflet, fitNavMap, updateNavDriverStep, getHomeMap, getNavMap
+  isDarkEffective, initHomeLeaflet, initNavLeaflet, fitNavMap, updateNavDriverStep,
+  syncLiveDriverMarkerOnNav, getActiveLegCoords, getHomeMap, getNavMap
 } from './services/mapService.js';
 import { searchJabodetabekPlaces } from './services/placesService.js';
 import {
@@ -20,16 +21,36 @@ import {
   updateOrderDispatchProgress,
   subscribeCustomerOrderStatus
 } from './services/dispatchService.js';
+import {
+  getGeofenceInfo,
+  startLiveGPSWatch,
+  stopLiveGPSWatch,
+  syncWakeLock,
+  releaseWakeLock
+} from './services/gpsWakeLockService.js';
+import {
+  evaluateAutoOffRoute,
+  triggerGeofenceEnterAlert,
+  resetGeofenceAlert,
+  enqueueChainedOrder,
+  shiftNextChainedOrder,
+  clearChainedQueue
+} from './services/rerouteChainedService.js';
+import {
+  initOfflineQueueCounter,
+  flushOfflineSyncQueue,
+  recordOrderAuditEvent
+} from './services/auditOfflineService.js';
 import { ic } from './views/icons.js';
 import { renderAuthView } from './views/authView.js';
 import { renderHomeView } from './views/homeView.js';
 import { renderNavView } from './views/navView.js';
+import { renderCustomerView } from './views/customerView.js';
 import { renderDestinationView } from './views/destinationView.js';
 import { renderEarningsView } from './views/earningsView.js';
 import { renderWalletView } from './views/walletView.js';
 import { renderSettingsView } from './views/settingsView.js';
 import { renderCompletedView } from './views/completedView.js';
-import { renderCustomerView } from './views/customerView.js';
 import { SHEETS } from './views/sheets.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -92,6 +113,43 @@ function closeSheet() {
   if (callTimer) { clearInterval(callTimer); callTimer = null; }
 }
 
+function refreshGeofenceAndAlerts() {
+  if (S.screen !== 'navigasi' || !S.order) return;
+  const gf = getGeofenceInfo(S.order);
+  const strip = $('#geofence-strip');
+  const distEl = $('#geofence-dist');
+  const label = gf.meters === null ? 'Siap' : (gf.meters >= 1000 ? `${km1(gf.meters / 1000)} km` : `${gf.meters} m`);
+  if (distEl) distEl.textContent = label;
+  if (strip) {
+    strip.classList.toggle('in-zone', gf.inside);
+    const spans = strip.querySelectorAll('span');
+    if (spans[1]) spans[1].textContent = gf.inside ? 'Dalam Radius ✓' : 'Di Luar Radius';
+  }
+  triggerGeofenceEnterAlert(S.order, gf, meters => {
+    toast(`Masuk radius geofence 50m (${meters}m) · Siap konfirmasi!`);
+  });
+}
+
+function activateHydratedOrder(hydrated) {
+  stopSim();
+  resetGeofenceAlert();
+  S.order = hydrated;
+  S.chatMsgs = [{
+    from: 'them',
+    text: `Halo Kak ${S.name.split(' ')[0]}, titik lokasi sudah sesuai pin ya. Pembayaran ${hydrated.payFixed === 'cash' ? 'TUNAI' : 'QRIS'}.`,
+    time: nowT()
+  }];
+  S.minimized = false;
+  S.showAllPoints = false;
+  S.is3DNav = true;
+  S.offRoute = false;
+  S.simProgress = 0;
+  S.smoothBearing = 0;
+  S.appActiveForNext = true;
+  S.online = true;
+  S.pop = null;
+}
+
 function startDispatchListener() {
   if (unsubDispatch) {
     unsubDispatch();
@@ -99,8 +157,23 @@ function startDispatchListener() {
   }
   if (!S.authed) return;
   syncDriverPresence();
+  startLiveGPSWatch({
+    onPosition: coord => {
+      if (S.screen === 'navigasi' && S.order) {
+        syncLiveDriverMarkerOnNav(coord);
+        evaluateAutoOffRoute(coord, getActiveLegCoords(), meters => {
+          toast(`Keluar jalur (${meters}m) · Rute ulang otomatis`);
+          fitNavMap(S.simProgress, true, puckHtml());
+          render();
+        });
+        refreshGeofenceAndAlerts();
+      }
+    },
+    onSyncPresence: () => syncDriverPresence()
+  });
+
   unsubDispatch = subscribeSearchingOrders(matchedOrder => {
-    if (S.incomingOrder || (S.order && S.order.status !== 'done')) return;
+    if (S.incomingOrder) return;
     if (S.smartTools.sambarOtomatis) {
       acceptIncomingOrder(matchedOrder);
       return;
@@ -141,25 +214,22 @@ async function acceptIncomingOrder(candidate = null) {
     return;
   }
 
-  stopSim();
   const hydrated = hydrateOrderForDriver(target);
-  S.order = hydrated;
-  S.chatMsgs = [{
-    from: 'them',
-    text: `Halo Kak ${S.name.split(' ')[0]}, titik lokasi sudah sesuai pin ya. Pembayaran ${hydrated.payFixed === 'cash' ? 'TUNAI' : 'QRIS'}.`,
-    time: nowT()
-  }];
-  S.minimized = false;
-  S.showAllPoints = false;
-  S.is3DNav = true;
-  S.offRoute = false;
-  S.simProgress = 0;
-  S.smoothBearing = 0;
-  S.appActiveForNext = true;
-  S.online = true;
-  S.pop = null;
-
   await updateOrderDispatchProgress(hydrated.id, 'assigned');
+
+  if (S.order && S.order.status !== 'done') {
+    const queued = enqueueChainedOrder(hydrated);
+    if (queued) {
+      playRingtonePreview(S.ringtone);
+      toast(`Order #${hydrated.id} diamankan ke antrean beruntun!`);
+      render();
+    } else {
+      toast('Antrean beruntun penuh (maks. 2 order)');
+    }
+    return;
+  }
+
+  activateHydratedOrder(hydrated);
   playRingtonePreview(S.ringtone);
   toast(`Order #${hydrated.id} (${hydrated.payFixed === 'cash' ? 'TUNAI' : 'QRIS'}) diterima!`);
   go('navigasi');
@@ -181,6 +251,7 @@ function loginUser(profile) {
       provider: S.authProvider
     }));
   } catch (_) {}
+  syncWakeLock();
   startDispatchListener();
   toast(`Selamat datang, ${S.name}!`);
   go('beranda');
@@ -213,6 +284,10 @@ function getCurrentWaypoint() {
 function pressSudahSampai() {
   const o = S.order;
   if (!o) return;
+  const gf = getGeofenceInfo(o);
+  if (!gf.inside && S.simProgress < 0.96) {
+    toast(`Masih ${gf.meters}m dari titik (geofence 50m). Dekati titik lokasi!`);
+  }
   stopSim();
   S.simProgress = 0;
   S.offRoute = false;
@@ -241,7 +316,14 @@ function takeItemPhoto() {
     const target = wp.items.find(it => it.id === o.activePhotoItem) || wp.items.find(it => !it.photoTaken);
     if (target) {
       target.photoTaken = true;
-      toast(`Foto kode #${target.code} tersimpan!`);
+      recordOrderAuditEvent({
+        orderId: o.id,
+        pointNum: wp.pointNum,
+        code: target.code,
+        action: wp.type === 'pickup' ? 'PHOTO_PICKUP' : 'PHOTO_DELIVERY',
+        note: `${wp.type === 'pickup' ? 'Ambil' : 'Serah'} · ${target.recipient}`
+      });
+      toast(`Foto & audit kode #${target.code} tersimpan!`);
     }
     if (wp.items.every(it => it.photoTaken)) o.wpPhase = 'ready_to_confirm';
   }
@@ -261,6 +343,7 @@ function confirmPickupOrDropWaypoint() {
     return;
   }
   stopSim();
+  resetGeofenceAlert();
   S.simProgress = 0;
   S.offRoute = false;
   o.driverPos = [...wp.coord];
@@ -284,6 +367,7 @@ function completeOrderFinal() {
   const o = S.order;
   if (!o) return;
   stopSim();
+  resetGeofenceAlert();
   closeSheet();
   if (o.isMulti && Array.isArray(o.waypoints) && o.waypoints.length) {
     setDriverCoords(o.waypoints[o.waypoints.length - 1].coord);
@@ -291,16 +375,22 @@ function completeOrderFinal() {
     setDriverCoords(o.dCoord);
   }
   updateOrderDispatchProgress(o.id, 'completed');
-  const finalNet = o.fare + o.bonus - o.fee;
+  const effFee = computeEffectiveFee(o.fee);
+  const finalNet = o.fare + o.bonus - effFee;
   S.earn.tarif += o.fare;
   S.earn.bonus += o.bonus;
-  S.earn.potongan -= o.fee;
+  S.earn.potongan -= effFee;
   S.bySvc[o.svc] = (S.bySvc[o.svc] || 0) + finalNet;
   S.slots[slotIdx()] += finalNet;
   S.orders++;
   S.lifetimeOrders++;
-  if (o.payFixed === 'qris') S.saldo += finalNet;
-  else S.saldo -= o.fee;
+  if (o.payFixed === 'qris') {
+    S.saldo += finalNet;
+    S.settlementQrisToday += finalNet;
+  } else {
+    S.saldo -= effFee;
+    S.settlementCashToday += (o.fare + effFee);
+  }
   S.tx.unshift({ t: `Order ${o.kind} (${o.payFixed.toUpperCase()})`, d: `Hari ini, ${nowT()}`, a: finalNet, k: SVC[o.svc].ic });
   S.online = S.appActiveForNext;
   syncDriverPresence();
@@ -329,6 +419,7 @@ function startSimMovement() {
     simLastTs = ts;
     S.simProgress = Math.min(1, S.simProgress + dt / durationMs);
     updateNavDriverStep(S.simProgress);
+    refreshGeofenceAndAlerts();
     const sp = $('#live-speed');
     if (sp) sp.textContent = String(Math.round(34 + Math.sin(S.simProgress * Math.PI) * 14));
 
@@ -353,7 +444,9 @@ function locateRealGPS() {
   navigator.geolocation.getCurrentPosition(
     pos => {
       setDriverCoords([pos.coords.latitude, pos.coords.longitude]);
-      S.gpsStreet = `GPS Aktif (${DRV_COORDS[0].toFixed(4)}, ${DRV_COORDS[1].toFixed(4)})`;
+      S.gpsLiveActive = true;
+      S.gpsAccuracyM = Math.round(pos.coords.accuracy || 10);
+      S.gpsStreet = `GPS Live (±${S.gpsAccuracyM}m) · ${DRV_COORDS[0].toFixed(4)}, ${DRV_COORDS[1].toFixed(4)}`;
       syncDriverPresence();
       if (hm) hm.flyTo(DRV_COORDS, 16, { animate: true, duration: .4 });
       render();
@@ -445,6 +538,9 @@ const ACTIONS = {
   },
   logout: async () => {
     stopSim();
+    stopLiveGPSWatch();
+    clearChainedQueue();
+    await releaseWakeLock();
     clearIncomingCountdown();
     if (unsubDispatch) { unsubDispatch(); unsubDispatch = null; }
     S.online = false;
@@ -501,6 +597,7 @@ const ACTIONS = {
   'pax-boarded': () => {
     if (S.order) {
       S.order.status = 'to_drop';
+      resetGeofenceAlert();
       updateOrderDispatchProgress(S.order.id, 'in_transit');
       render();
       fitNavMap(0, true, puckHtml());
@@ -543,6 +640,18 @@ const ACTIONS = {
   },
   'sim-food-double': () => triggerSimulatedDispatchOrder('food-double'),
   'sim-instant-multi': () => triggerSimulatedDispatchOrder('instant-multi'),
+  'start-next-chained': () => {
+    const next = shiftNextChainedOrder();
+    if (!next) { S.order = null; go('beranda'); return; }
+    activateHydratedOrder(next);
+    toast(`Memulai order beruntun #${next.id}`);
+    go('navigasi');
+  },
+  'sync-offline-now': async () => {
+    const n = await flushOfflineSyncQueue();
+    toast(n ? `${n} catatan audit berhasil disinkronkan` : 'Semua data sudah tersinkron');
+    render();
+  },
   'search-jabodetabek': async () => {
     const q = $('#dest-query')?.value || '';
     S.destSearching = true;
@@ -593,7 +702,12 @@ const ACTIONS = {
       render();
     }
   },
-  'toggle-keep': () => { S.keepScreenOn = !S.keepScreenOn; render(); },
+  'toggle-keep': async () => {
+    S.keepScreenOn = !S.keepScreenOn;
+    await syncWakeLock();
+    toast(S.keepScreenOn ? 'Wake Lock aktif: layar tetap menyala' : 'Wake Lock nonaktif');
+    render();
+  },
   'ext-map': () => toast('Membuka aplikasi peta eksternal...'),
   'pick-cancel-reason': v => { S.cancelReason = v; openSheet('cancel-confirm'); },
   'confirm-cancel-order': () => {
@@ -638,6 +752,27 @@ const ACTIONS = {
   close: () => closeSheet()
 };
 
+window.addEventListener('online', async () => {
+  S.networkOnline = true;
+  const n = await flushOfflineSyncQueue();
+  if (n) toast(`Kembali online · ${n} catatan audit disinkronkan`);
+  if (S.authed) syncDriverPresence();
+  render();
+});
+
+window.addEventListener('offline', () => {
+  S.networkOnline = false;
+  toast('Mode Offline · Catatan audit disimpan lokal');
+  render();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    syncWakeLock();
+    if (S.authed) syncDriverPresence();
+  }
+});
+
 let touchStartY = 0;
 document.addEventListener('touchstart', e => {
   const p = e.target.closest('#swipe-panel');
@@ -665,6 +800,14 @@ document.addEventListener('click', e => {
   if (f) f(el.dataset.v, el, e);
 });
 
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
+
+initOfflineQueueCounter();
+
 try {
   const saved = localStorage.getItem('ojol_driver_session');
   if (saved) {
@@ -675,6 +818,7 @@ try {
       S.email = p.email || S.email;
       S.plate = p.plate || S.plate;
       S.authProvider = p.provider || S.authProvider;
+      syncWakeLock();
       startDispatchListener();
     }
   }

@@ -1,4 +1,4 @@
-import { S, TIERS, fmt, pad2, getCurrentTier } from '../state/store.js';
+import { S, TIERS, fmt, pad2, getCurrentTier, computeEffectiveFee } from '../state/store.js';
 import { ic } from './icons.js';
 
 export const SHEETS = {
@@ -6,13 +6,14 @@ export const SHEETS = {
     const inc = S.incomingOrder;
     if (!inc) return '<h3>Tidak ada order masuk</h3>';
     const isCash = inc.payFixed === 'cash';
-    const net = inc.fare + inc.bonus - inc.fee;
+    const net = inc.fare + inc.bonus - computeEffectiveFee(inc.fee);
     const firstLabel = inc.isMulti ? inc.waypoints[0].senderName : inc.f[0];
     const firstAddr = inc.isMulti ? inc.waypoints[0].addr : inc.f[1];
+    const isChained = Boolean(S.order && S.order.status !== 'done');
 
     return `
       <div class="between-h">
-        <span class="chip blue">Order Baru Masuk · Firestore</span>
+        <span class="chip blue">${isChained ? 'Order Beruntun · Antrean' : 'Order Baru Masuk · Firestore'}</span>
         <span class="chip sun num">${S.incomingSec} detik</span>
       </div>
       <h3>${inc.kind}</h3>
@@ -26,7 +27,7 @@ export const SHEETS = {
       </div>
       <div class="row" style="gap:8px">
         <button class="btn ghost" style="flex:1" data-act="decline-incoming">Lewati</button>
-        <button class="btn green" style="flex:2" data-act="accept-incoming">Terima Order</button>
+        <button class="btn green" style="flex:2" data-act="accept-incoming">${isChained ? 'Amankan ke Antrean' : 'Terima Order'}</button>
       </div>
     `;
   },
@@ -46,7 +47,7 @@ export const SHEETS = {
     return `<h3>${title}</h3>
     <div class="sm muted">${sub}</div>
     <div class="cam-viewfinder"><div class="cam-frame">${ic('camera', 28)}</div></div>
-    <button class="btn" data-act="capture-photo">${ic('camera', 16)} Simpan Foto Bukti</button>`;
+    <button class="btn" data-act="capture-photo">${ic('camera', 16)} Simpan Foto Bukti & Audit</button>`;
   },
 
   'order-menu'() {
@@ -166,9 +167,8 @@ export const SHEETS = {
   },
 
   notif() {
-    return `<h3>Notifikasi Mitra</h3>
-    <div class="hero-stop-card"><b>Firestore Real-Time Dispatch Aktif</b><div class="sm muted">Aplikasi otomatis mendengarkan order masuk berstatus searching dalam radius layanan aktifmu.</div></div>
-    <div class="hero-stop-card"><b>Sistem Anti-Tabrakan Kode Aktif</b><div class="sm muted">Setiap order Food & Instant memiliki kode acak unik serta label TUNAI / QRIS yang jelas.</div></div>
-    <div class="hero-stop-card"><b>Status Golongan: ${getCurrentTier().name}</b><div class="sm muted">${getCurrentTier().bonusText}</div></div>`;
+    return `<h3>Status Sistem (Tahap 1 – 5)</h3>
+    <div class="hero-stop-card"><b>Tahap 1–3 · Dispatch, GPS Live & Auto Re-Route</b><div class="sm muted">Antrean order Firestore real-time, geofence 50m dengan alert suara/getar, rute ulang otomatis, dan antrean beruntun aktif.</div></div>
+    <div class="hero-stop-card"><b>Tahap 4–5 · Audit Trail, Settlement & Offline PWA</b><div class="sm muted">Golongan ${getCurrentTier().name} · ${S.pendingSyncCount} catatan offline antre sync · Service Worker PWA siap install.</div></div>`;
   }
 };

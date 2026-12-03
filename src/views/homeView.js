@@ -1,11 +1,13 @@
 import { S, SVC, rt, getCurrentTier } from '../state/store.js';
 import { isDarkEffective } from '../services/mapService.js';
+import { getChainedOrders } from '../services/rerouteChainedService.js';
 import { ic } from './icons.js';
 
 export function renderHomeView() {
   const nOn = Object.keys(SVC).filter(k => S.svcOn[k]).length;
   const activeOrder = S.order && S.order.status !== 'done';
   const tier = getCurrentTier();
+  const chainedCount = getChainedOrders().length;
 
   return `
   <div class="mapwrap ${isDarkEffective() ? 'is-dark' : ''}">
@@ -29,14 +31,14 @@ export function renderHomeView() {
         </button>
         <button class="hud-btn glass-box" data-act="sheet" data-v="notif" aria-label="Notifikasi">
           ${ic('bell', 17)}
-          ${S.unread ? '<span class="badge-dot"></span>' : ''}
+          ${(S.unread || S.pendingSyncCount) ? '<span class="badge-dot"></span>' : ''}
         </button>
       </div>
     </div>
 
     <div class="gps-pill glass-box">
       <span style="width:7px;height:7px;border-radius:50%;background:${S.online ? '#28CD41' : '#FF3B30'}"></span>
-      <span>${S.gpsStreet} · ${S.dispatchConnected ? 'Firestore Live' : 'Radar Siaga'}</span>
+      <span>${S.gpsStreet} · ${S.networkOnline ? (S.dispatchConnected ? 'Firestore Live' : 'Radar Siaga') : `Offline (${S.pendingSyncCount} antre)`}</span>
     </div>
 
     <div class="left-bottom-icons">
@@ -76,7 +78,7 @@ export function renderHomeView() {
     <div class="thumb-dock">
       <div class="trial-row">
         ${activeOrder
-          ? `<button class="demo-trigger glass-box" data-act="go" data-v="navigasi">${ic('navi', 14)} Lanjut Order (${S.order.kind})</button>`
+          ? `<button class="demo-trigger glass-box" data-act="go" data-v="navigasi">${ic('navi', 14)} Lanjut Order${chainedCount ? ` (+${chainedCount} Antrean)` : ''}</button>`
           : `<button class="demo-trigger glass-box" data-act="go" data-v="pelanggan">${ic('plus', 14)} Buat Order Pelanggan (Live)</button>`
         }
         <button class="demo-trigger alt glass-box" data-act="sim-food-double">${ic('food', 14)} Food QRIS</button>

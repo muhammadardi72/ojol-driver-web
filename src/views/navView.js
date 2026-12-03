@@ -1,13 +1,33 @@
-import { S, SVC, fmt, km1 } from '../state/store.js';
+import { S, SVC, fmt, km1, computeEffectiveFee } from '../state/store.js';
 import { isDarkEffective } from '../services/mapService.js';
+import { getGeofenceInfo } from '../services/gpsWakeLockService.js';
+import { getChainedOrders } from '../services/rerouteChainedService.js';
 import { ic } from './icons.js';
+
+function formatDistLabel(meters) {
+  if (meters === null || Number.isNaN(meters)) return 'Siap';
+  return meters >= 1000 ? `${km1(meters / 1000)} km` : `${meters} m`;
+}
 
 export function renderNavView() {
   const o = S.order;
   if (!o) return '';
-  const netIncome = o.fare + o.bonus - o.fee;
+  const effectiveFee = computeEffectiveFee(o.fee);
+  const netIncome = o.fare + o.bonus - effectiveFee;
   const isCashOrder = o.payFixed === 'cash';
-  const collectTotal = o.fare + o.fee;
+  const collectTotal = o.fare + effectiveFee;
+  const gf = getGeofenceInfo(o);
+  const chained = getChainedOrders();
+  const speedVal = S.simRunning
+    ? Math.round(34 + Math.sin(S.simProgress * Math.PI) * 14)
+    : (S.gpsSpeedKmh || 0);
+
+  const geofenceStripHtml = `
+    <div class="geofence-strip ${gf.inside ? 'in-zone' : ''}" id="geofence-strip">
+      <span>Geofence ${gf.radiusM}m: <b class="num" id="geofence-dist">${formatDistLabel(gf.meters)}</b></span>
+      <span>${gf.inside ? 'Dalam Radius ✓' : (chained.length ? `+${chained.length} Antrean Beruntun` : 'Di Luar Radius')}</span>
+    </div>
+  `;
 
   if (o.isMulti && Array.isArray(o.waypoints)) {
     const wp = o.waypoints[o.wpIdx] || o.waypoints[o.waypoints.length - 1];
@@ -21,7 +41,7 @@ export function renderNavView() {
 
     let ctaHtml = '';
     if (o.wpPhase === 'to_point') {
-      ctaHtml = `<button class="btn green" data-act="sudah-sampai">${ic('pin', 16)} Sudah Sampai</button>`;
+      ctaHtml = `<button class="btn ${gf.inside ? 'green' : 'sun'}" data-act="sudah-sampai">${ic('pin', 16)} Sudah Sampai (${formatDistLabel(gf.meters)})</button>`;
     } else if (o.wpPhase === 'arrived_photo') {
       const pending = wp.items.find(it => !it.photoTaken);
       ctaHtml = `<button class="btn sun" data-act="photo-item" data-v="${pending ? pending.id : ''}">${ic('camera', 16)} Foto Bukti (${pending ? pending.code : 'Kode'})</button>`;
@@ -51,7 +71,7 @@ export function renderNavView() {
       <div class="nav-island glass-box ${S.offRoute ? 'offroute' : ''}">
         <div class="nav-arrow-box">${ic(S.offRoute ? 'warn' : 'turn', 19)}</div>
         <div class="grow">
-          <div class="nav-dist">${S.offRoute ? 'Rute Ulang Cepat · Belok Kanan' : `Titik ${wp.pointNum}/${totalPts} · ${km1(o.pk)} km`}</div>
+          <div class="nav-dist">${S.offRoute ? 'Rute Ulang Otomatis · Belok Kanan' : `Titik ${wp.pointNum}/${totalPts} · ${formatDistLabel(gf.meters)}`}</div>
           <div class="nav-street" id="nav-inst-text">${S.navInstruction}</div>
         </div>
         <button class="nav-back-btn" data-act="go" data-v="beranda" aria-label="Beranda">${ic('back', 16)}</button>
@@ -66,10 +86,11 @@ export function renderNavView() {
           ${ic('warn', 12)}
           <span>${S.offRoute ? 'Kembali Rute' : 'Rute Ulang'}</span>
         </button>
+        ${chained.length ? `<span class="trial-pill glass-box" style="color:var(--brand)">+${chained.length} Order Beruntun</span>` : ''}
       </div>
 
       <div class="nav-right-stack">
-        <div class="speed-pill glass-box num"><b id="live-speed">${S.simRunning ? 36 : 0}</b><span>km/j</span></div>
+        <div class="speed-pill glass-box num"><b id="live-speed">${speedVal}</b><span>km/j</span></div>
         <button class="nav-ctl-btn glass-box ${S.is3DNav ? 'on' : ''}" data-act="toggle-3d">${S.is3DNav ? '3D' : '2D'}</button>
         <button class="nav-ctl-btn glass-box" data-act="zoom-nav-in">+</button>
         <button class="nav-ctl-btn glass-box" data-act="zoom-nav-out">−</button>
@@ -95,6 +116,8 @@ export function renderNavView() {
             <span>Arahkan</span>
           </button>
         </div>
+
+        ${geofenceStripHtml}
 
         ${S.showAllPoints ? `
           <div class="wp-timeline">
@@ -161,7 +184,7 @@ export function renderNavView() {
 
   const isPickup = o.status === 'to_pickup' || o.status === 'at_pickup';
   const isCashSingle = o.payFixed === 'cash';
-  const collectSingle = o.fare + o.fee;
+  const collectSingle = o.fare + effectiveFee;
   return `
   <div class="mapwrap ${isDarkEffective() ? 'is-dark' : ''}">
     <div class="map-3d-stage ${S.is3DNav ? 'is-3d' : ''}" id="nav-3d-stage">
@@ -171,7 +194,7 @@ export function renderNavView() {
     <div class="nav-island glass-box">
       <div class="nav-arrow-box">${ic('turn', 19)}</div>
       <div class="grow">
-        <div class="nav-dist">${isPickup ? `Jemput · ${km1(o.pk)} km` : `Antar · ${km1(o.km)} km`}</div>
+        <div class="nav-dist">${isPickup ? `Jemput · ${formatDistLabel(gf.meters)}` : `Antar · ${km1(o.km)} km`}</div>
         <div class="nav-street" id="nav-inst-text">${S.navInstruction}</div>
       </div>
       <button class="nav-back-btn" data-act="go" data-v="beranda" aria-label="Beranda">${ic('back', 16)}</button>
@@ -185,7 +208,7 @@ export function renderNavView() {
     </div>
 
     <div class="nav-right-stack">
-      <div class="speed-pill glass-box num"><b id="live-speed">${S.simRunning ? 36 : 0}</b><span>km/j</span></div>
+      <div class="speed-pill glass-box num"><b id="live-speed">${speedVal}</b><span>km/j</span></div>
       <button class="nav-ctl-btn glass-box ${S.is3DNav ? 'on' : ''}" data-act="toggle-3d">${S.is3DNav ? '3D' : '2D'}</button>
       <button class="nav-ctl-btn glass-box" data-act="zoom-nav-in">+</button>
       <button class="nav-ctl-btn glass-box" data-act="zoom-nav-out">−</button>
@@ -202,6 +225,8 @@ export function renderNavView() {
         </div>
         <button class="corner-pill focus-btn" data-act="arahkan-minimize">${ic('navi', 12)}<span>Arahkan</span></button>
       </div>
+
+      ${geofenceStripHtml}
 
       <div class="hero-stop-card">
         <b style="font-size:13.5px">${isPickup ? o.f[0] : o.t[0]}</b>
@@ -224,7 +249,7 @@ export function renderNavView() {
 
       <div class="cta-power-row">
         <div class="grow">
-          ${o.status === 'to_pickup' ? `<button class="btn green" data-act="sudah-sampai">Sudah Sampai</button>` :
+          ${o.status === 'to_pickup' ? `<button class="btn ${gf.inside ? 'green' : 'sun'}" data-act="sudah-sampai">Sudah Sampai (${formatDistLabel(gf.meters)})</button>` :
             o.status === 'at_pickup' ? `<button class="btn" data-act="pax-boarded">Penumpang Naik · Mulai Antar</button>` :
             `<button class="btn sun" data-act="pax-arrive-drop">Selesaikan Perjalanan</button>`}
         </div>

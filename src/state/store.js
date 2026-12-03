@@ -22,10 +22,10 @@ export function generateUniqueCode(prefix = 'OF') {
 }
 
 export const TIERS = [
-  { name: 'Anggota', minOrders: 0, minHours: 0, minWin: 50, bonusText: 'Bonus sambutan +2% tarif dasar & akses antrean standar' },
-  { name: 'Pengelana', minOrders: 150, minHours: 170, minWin: 65, bonusText: 'Tambahan insentif harian +Rp 25.000 & diskon servis rutin 15%' },
-  { name: 'Kesatria', minOrders: 450, minHours: 480, minWin: 75, bonusText: 'Bonus mingguan Rp 150.000 + cashback BBM & ganti oli 25%' },
-  { name: 'Panglima', minOrders: 1000, minHours: 1050, minWin: 85, bonusText: 'Bonus bulanan Rp 500.000 + prioritas tertinggi' }
+  { name: 'Anggota', minOrders: 0, minHours: 0, minWin: 50, feeDiscountPct: 0, bonusText: 'Bonus sambutan +2% tarif dasar & akses antrean standar' },
+  { name: 'Pengelana', minOrders: 150, minHours: 170, minWin: 65, feeDiscountPct: 10, bonusText: 'Diskon potongan aplikasi 10% + insentif harian +Rp 25.000' },
+  { name: 'Kesatria', minOrders: 450, minHours: 480, minWin: 75, feeDiscountPct: 20, bonusText: 'Diskon potongan aplikasi 20% + bonus mingguan Rp 150.000' },
+  { name: 'Panglima', minOrders: 1000, minHours: 1050, minWin: 85, feeDiscountPct: 30, bonusText: 'Diskon potongan aplikasi 30% + bonus bulanan Rp 500.000' }
 ];
 
 export const SVC = {
@@ -183,6 +183,12 @@ export const S = {
   theme: 'auto',
   mapStyle: 'esri-street',
   gpsStreet: 'Jl. Raya Lenteng Agung, Jagakarsa',
+  gpsAccuracyM: 12,
+  gpsLiveActive: false,
+  gpsSpeedKmh: 0,
+  networkOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
+  pendingSyncCount: 0,
+  wakeLockActive: false,
   keepScreenOn: true,
   appActiveForNext: true,
   destination: null,
@@ -212,6 +218,9 @@ export const S = {
   },
   unread: 2,
   saldo: 287500,
+  settlementCashToday: 96500,
+  settlementQrisToday: 188500,
+  auditTrail: [],
   earnPeriod: 'today',
   orders: 12,
   earn: { tarif: 285000, bonus: 55500, tips: 18000, potongan: -12000 },
@@ -219,7 +228,7 @@ export const S = {
   slots: [38500, 62000, 54500, 71000, 68500, 34000],
   tx: [
     { t: 'Order Food Double #8821 (QRIS)', d: 'Hari ini, 14:30', a: 36700, k: 'food' },
-    { t: 'Insentif Harian Kesatria', d: 'Hari ini, 12:15', a: 25000, k: 'gift' },
+    { t: 'Insentif Harian Pengelana', d: 'Hari ini, 12:15', a: 25000, k: 'gift' },
     { t: 'Potongan Aplikasi', d: 'Hari ini, 10:45', a: -12500, k: 'ticket' }
   ],
   order: null,
@@ -261,6 +270,14 @@ export function getNextTier() {
   const cur = getCurrentTier();
   const idx = TIERS.findIndex(t => t.name === cur.name);
   return TIERS[idx + 1] || null;
+}
+
+export function computeEffectiveFee(rawFee) {
+  const tier = getCurrentTier();
+  const tierDiscount = tier.feeDiscountPct || 0;
+  const smartDiscount = S.smartTools.hematKomisi ? 10 : 0;
+  const totalDiscountPct = Math.min(45, tierDiscount + smartDiscount);
+  return Math.max(0, Math.round(rawFee * (1 - totalDiscountPct / 100)));
 }
 
 export const earnTotal = () => {
