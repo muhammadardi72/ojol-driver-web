@@ -1,0 +1,339 @@
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import { DRV_COORDS, S } from '../state/store.js';
+
+let homeMap = null;
+let navMap = null;
+let homeLayerGroup = null;
+let navLayerGroup = null;
+let navDriverMarker = null;
+let activeLegCoords = [];
+const roadCache = {};
+
+export function isDarkEffective() {
+  if (S.theme === 'dark') return true;
+  if (S.theme === 'light') return false;
+  return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
+function buildFallbackRoadPath(waypointsLatLng, altDetour = false) {
+  const coords = [];
+  for (let i = 0; i < waypointsLatLng.length - 1; i++) {
+    const a = waypointsLatLng[i];
+    const b = waypointsLatLng[i + 1];
+    const mid = [
+      (a[0] + b[0]) / 2 + (altDetour ? 0.0022 : 0.0008),
+      (a[1] + b[1]) / 2 + (altDetour ? -0.0020 : 0.0009)
+    ];
+    coords.push(a, mid);
+  }
+  coords.push(waypointsLatLng[waypointsLatLng.length - 1]);
+  return {
+    coords,
+    steps: ['Ikuti jalur utama menuju titik tujuan', 'Tetap di lajur kanan mengikuti arah rute', 'Sebentar lagi tiba di titik lokasi']
+  };
+}
+
+export async function fetchRoadPolyline(waypointsLatLng, altDetour = false) {
+  if (!Array.isArray(waypointsLatLng) || waypointsLatLng.length < 2) {
+    return { coords: waypointsLatLng || [], steps: ['Menuju titik tujuan'] };
+  }
+  const key = waypointsLatLng.map(p => `${p[0].toFixed(4)},${p[1].toFixed(4)}`).join(';') + (altDetour ? '|alt' : '');
+  if (roadCache[key]) return roadCache[key];
+
+  try {
+    const qs = waypointsLatLng.map(p => `${p[1]},${p[0]}`).join(';');
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 2500);
+    const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${qs}?overview=full&geometries=geojson&steps=true&alternatives=${altDetour ? 'true' : 'false'}`, { signal: ctrl.signal });
+    clearTimeout(timer);
+    const data = await res.json();
+    if (data && Array.isArray(data.routes) && data.routes.length) {
+      const picked = altDetour && data.routes[1] ? data.routes[1] : data.routes[0];
+      const coords = picked.geometry.coordinates.map(([lon, lat]) => [lat, lon]);
+      const steps = [];
+      (picked.legs || []).forEach(leg => {
+        (leg.steps || []).forEach(st => {
+          const road = st.name ? ` ke ${st.name}` : '';
+          const mod = (st.maneuver && st.maneuver.modifier) || '';
+          if (mod.includes('right')) steps.push(`Belok kanan${road}`);
+          else if (mod.includes('left')) steps.push(`Belok kiri${road}`);
+          else steps.push(`Lurus terus${road}`);
+        });
+      });
+      const out = { coords, steps: steps.length ? steps : ['Ikuti jalur menuju titik tujuan'] };
+      roadCache[key] = out;
+      return out;
+    }
+  } catch (_) {}
+
+  const fb = buildFallbackRoadPath(waypointsLatLng, altDetour);
+  roadCache[key] = fb;
+  return fb;
+}
+
+function createOfflineRoadFallbackLayer() {
+  const Grid = L.GridLayer.extend({
+    createTile: function () {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+      const dark = isDarkEffective();
+      ctx.fillStyle = dark ? '#181C22' : '#EEF2F7';
+      ctx.fillRect(0, 0, 256, 256);
+      ctx.strokeStyle = dark ? '#2E3644' : '#FFFFFF';
+      ctx.lineWidth = 5;
+      for (let i = 0; i <= 4; i++) {
+        const p = i * 64;
+        ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, 256); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(256, p); ctx.stroke();
+      }
+      ctx.strokeStyle = dark ? '#F59E0B' : '#FCD34D';
+      ctx.lineWidth = 7;
+      ctx.beginPath(); ctx.moveTo(0, 118); ctx.lineTo(256, 138); ctx.stroke();
+      return c;
+    }
+  });
+  return new Grid({ tileSize: 256 });
+}
+
+function addCleanTileLayer(map) {
+  const dark = isDarkEffective();
+  let url = dark
+    ? 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'
+    : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
+  if (S.mapStyle === 'esri-topo') {
+    url = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}';
+  } else if (S.mapStyle === 'esri-dark') {
+    url = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
+  }
+  let fallbackAdded = false;
+  const layer = L.tileLayer(url, { maxNativeZoom: 16, maxZoom: 19, crossOrigin: true });
+  layer.on('tileerror', () => {
+    if (!fallbackAdded) {
+      fallbackAdded = true;
+      createOfflineRoadFallbackLayer().addTo(map);
+    }
+  });
+  layer.addTo(map);
+}
+
+function calcBearing(a, b) {
+  const toRad = d => (d * Math.PI) / 180;
+  const toDeg = r => (r * 180) / Math.PI;
+  const lat1 = toRad(a[0]);
+  const lat2 = toRad(b[0]);
+  const dLon = toRad(b[1] - a[1]);
+  const y = Math.sin(dLon) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+  return (toDeg(Math.atan2(y, x)) + 360) % 360;
+}
+
+function lerpBearingDeg(fromDeg, toDeg, alpha) {
+  const diff = ((toDeg - fromDeg + 540) % 360) - 180;
+  return (fromDeg + diff * alpha + 360) % 360;
+}
+
+export function samplePolylineByDistance(coords, t) {
+  if (!Array.isArray(coords) || coords.length === 0) return { coord: DRV_COORDS, bearing: 0 };
+  if (coords.length === 1) return { coord: coords[0], bearing: 0 };
+  const cum = [0];
+  let total = 0;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const dLat = coords[i + 1][0] - coords[i][0];
+    const dLon = (coords[i + 1][1] - coords[i][1]) * Math.cos((coords[i][0] * Math.PI) / 180);
+    total += Math.hypot(dLat, dLon);
+    cum.push(total);
+  }
+  if (total <= 1e-9) return { coord: coords[0], bearing: 0 };
+  if (t <= 0) return { coord: coords[0], bearing: calcBearing(coords[0], coords[1]) };
+  if (t >= 1) {
+    const n = coords.length;
+    return { coord: coords[n - 1], bearing: calcBearing(coords[n - 2], coords[n - 1]) };
+  }
+  const targetDist = t * total;
+  let idx = 0;
+  while (idx < cum.length - 2 && cum[idx + 1] < targetDist) idx++;
+  const segLen = Math.max(1e-9, cum[idx + 1] - cum[idx]);
+  const frac = (targetDist - cum[idx]) / segLen;
+  const a = coords[idx];
+  const b = coords[idx + 1];
+  const lookIdx = Math.min(coords.length - 1, idx + 2);
+  return {
+    coord: [a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac],
+    bearing: calcBearing(a, coords[lookIdx] || b)
+  };
+}
+
+export function apply3DHeadingCamera(bearingDeg = 0, smooth = true) {
+  const stage = document.querySelector('#nav-3d-stage');
+  if (!stage) return;
+  S.smoothBearing = smooth ? lerpBearingDeg(S.smoothBearing, bearingDeg, 0.14) : bearingDeg;
+  if (S.is3DNav) {
+    stage.classList.add('is-3d');
+    stage.style.transform = `perspective(1050px) rotateX(44deg) rotateZ(${-S.smoothBearing.toFixed(2)}deg) scale(1.28) translateY(-4%)`;
+  } else {
+    stage.classList.remove('is-3d');
+    stage.style.transform = 'none';
+  }
+}
+
+function buildOrganicHeatmapSvg(variant = 'hot') {
+  const stops = variant === 'hot'
+    ? `<stop offset="0%" stop-color="#FF2D55" stop-opacity="0.72"/><stop offset="32%" stop-color="#FF6B00" stop-opacity="0.48"/><stop offset="64%" stop-color="#FFCC00" stop-opacity="0.22"/><stop offset="100%" stop-color="#FFCC00" stop-opacity="0"/>`
+    : variant === 'warm'
+    ? `<stop offset="0%" stop-color="#FF9500" stop-opacity="0.62"/><stop offset="40%" stop-color="#FFCC00" stop-opacity="0.34"/><stop offset="72%" stop-color="#34C759" stop-opacity="0.14"/><stop offset="100%" stop-color="#34C759" stop-opacity="0"/>`
+    : `<stop offset="0%" stop-color="#30D158" stop-opacity="0.52"/><stop offset="48%" stop-color="#0A84FF" stop-opacity="0.22"/><stop offset="100%" stop-color="#0A84FF" stop-opacity="0"/>`;
+  const uid = 'hg-' + Math.random().toString(36).slice(2, 8);
+  return `<svg width="260" height="260" viewBox="0 0 260 260" style="overflow:visible">
+    <defs><radialGradient id="${uid}" cx="50%" cy="50%" r="50%">${stops}</radialGradient></defs>
+    <path d="M130,14 C178,10 226,44 242,92 C258,140 238,198 194,226 C150,254 88,248 48,214 C8,180 4,116 28,68 C52,20 82,18 130,14 Z" fill="url(#${uid})"/>
+    <ellipse cx="146" cy="118" rx="74" ry="52" transform="rotate(-24 146 118)" fill="url(#${uid})"/>
+  </svg>`;
+}
+
+export function initHomeLeaflet(puckHtml) {
+  const el = document.querySelector('#leaflet-home');
+  if (!el) return;
+  if (homeMap) {
+    try { homeMap.remove(); } catch (_) {}
+    homeMap = null;
+  }
+  const origin = S.destination ? S.destination.coord : DRV_COORDS;
+  homeMap = L.map(el, { center: origin, zoom: 15.25, zoomSnap: 0.25, zoomDelta: 0.5, zoomControl: false, attributionControl: false });
+  addCleanTileLayer(homeMap);
+  homeLayerGroup = L.layerGroup().addTo(homeMap);
+
+  if (S.heat) {
+    [
+      { c: [-6.3322, 106.8278], v: 'hot' },
+      { c: [-6.3358, 106.8245], v: 'warm' },
+      { c: [-6.3398, 106.8322], v: 'hot' },
+      { c: [-6.3442, 106.8295], v: 'warm' },
+      { c: [-6.3645, 106.8314], v: 'mild' }
+    ].forEach(z => {
+      const blobIcon = L.divIcon({
+        className: 'heat-blob-icon',
+        html: buildOrganicHeatmapSvg(z.v),
+        iconSize: [260, 260],
+        iconAnchor: [130, 130]
+      });
+      L.marker(z.c, { icon: blobIcon, interactive: false }).addTo(homeLayerGroup);
+    });
+  }
+
+  const drvIcon = L.divIcon({ className: '', html: puckHtml, iconSize: [38, 38], iconAnchor: [19, 19] });
+  L.marker(origin, { icon: drvIcon }).addTo(homeLayerGroup);
+  setTimeout(() => { if (homeMap) homeMap.invalidateSize(); }, 50);
+}
+
+export function initNavLeaflet(puckHtml, onFit) {
+  const el = document.querySelector('#leaflet-nav');
+  if (!el || !S.order) return;
+  if (navMap) {
+    try { navMap.remove(); } catch (_) {}
+    navMap = null;
+  }
+  navDriverMarker = null;
+  navMap = L.map(el, { center: S.order.driverPos || DRV_COORDS, zoom: 16, zoomSnap: 0.25, zoomDelta: 0.5, zoomControl: false, attributionControl: false });
+  addCleanTileLayer(navMap);
+  navLayerGroup = L.layerGroup().addTo(navMap);
+  setTimeout(() => {
+    if (navMap) navMap.invalidateSize();
+    if (onFit) onFit(S.simProgress, true);
+  }, 50);
+}
+
+export async function fitNavMap(prog = 0, lockDriver3D = true, puckHtml = '', onPinClick = null) {
+  if (!navMap || !navLayerGroup || !S.order) return [];
+  const o = S.order;
+  const startCoord = o.driverPos || DRV_COORDS;
+  let activeLegStops = [startCoord];
+  let upcomingStops = [];
+
+  if (o.isMulti && Array.isArray(o.waypoints)) {
+    const curWp = o.waypoints[o.wpIdx];
+    activeLegStops = [startCoord, curWp.coord];
+    upcomingStops = o.waypoints.slice(o.wpIdx).map(w => w.coord);
+  } else {
+    const isPickup = o.status === 'to_pickup' || o.status === 'at_pickup';
+    activeLegStops = isPickup ? [startCoord, o.pCoord] : [o.pCoord, o.dCoord];
+    upcomingStops = isPickup ? [o.pCoord, o.dCoord] : [o.dCoord];
+  }
+
+  const [activeRouted, upcomingRouted] = await Promise.all([
+    fetchRoadPolyline(activeLegStops, S.offRoute),
+    upcomingStops.length >= 2 ? fetchRoadPolyline(upcomingStops, false) : Promise.resolve({ coords: [] })
+  ]);
+  if (!navMap || !navLayerGroup || !S.order) return [];
+  activeLegCoords = activeRouted.coords;
+  navLayerGroup.clearLayers();
+  navDriverMarker = null;
+
+  if (activeRouted.steps && activeRouted.steps.length) {
+    const sIdx = Math.min(activeRouted.steps.length - 1, Math.floor(prog * activeRouted.steps.length));
+    S.navInstruction = activeRouted.steps[sIdx];
+    const bannerEl = document.querySelector('#nav-inst-text');
+    if (bannerEl) bannerEl.textContent = S.navInstruction;
+  }
+
+  if (upcomingRouted.coords && upcomingRouted.coords.length > 1) {
+    L.polyline(upcomingRouted.coords, { color: '#0A84FF', weight: 5, opacity: .32, dashArray: '7 9', lineCap: 'round', lineJoin: 'round' }).addTo(navLayerGroup);
+  }
+  L.polyline(activeLegCoords, { color: '#FFFFFF', weight: 10, opacity: .94, lineCap: 'round', lineJoin: 'round' }).addTo(navLayerGroup);
+  L.polyline(activeLegCoords, { color: S.offRoute ? '#FF9F0A' : '#0A84FF', weight: 6, opacity: .98, lineCap: 'round', lineJoin: 'round' }).addTo(navLayerGroup);
+
+  if (o.isMulti && Array.isArray(o.waypoints)) {
+    o.waypoints.forEach((wp, idx) => {
+      const isDone = idx < o.wpIdx;
+      const isCur = idx === o.wpIdx;
+      const bg = isDone ? '#8E8E93' : (wp.type === 'pickup' ? '#28CD41' : '#FF3B30');
+      const ring = isCur ? 'box-shadow:0 0 0 4px #FFD60A, 0 4px 12px rgba(0,0,0,.45);' : '';
+      const pIcon = L.divIcon({
+        className: '',
+        html: `<div class="pin-3d" style="background:${bg};${ring}"><span>${wp.pointNum}</span></div>`,
+        iconSize: [30, 30],
+        iconAnchor: [15, 30]
+      });
+      const mk = L.marker(wp.coord, { icon: pIcon }).addTo(navLayerGroup);
+      if (onPinClick) mk.on('click', () => onPinClick(wp));
+    });
+  } else {
+    const isPickup = o.status === 'to_pickup' || o.status === 'at_pickup';
+    const targetPin = isPickup ? o.pCoord : o.dCoord;
+    const pIcon = L.divIcon({
+      className: '',
+      html: `<div class="pin-3d" style="background:${isPickup ? '#28CD41' : '#FF3B30'}"><span>${isPickup ? '1' : '2'}</span></div>`,
+      iconSize: [30, 30],
+      iconAnchor: [15, 30]
+    });
+    L.marker(targetPin, { icon: pIcon }).addTo(navLayerGroup);
+  }
+
+  const sampled = samplePolylineByDistance(activeLegCoords, Math.max(0, Math.min(1, prog)));
+  S.navBearing = sampled.bearing;
+  const drvIcon = L.divIcon({ className: '', html: puckHtml, iconSize: [38, 38], iconAnchor: [19, 19] });
+  navDriverMarker = L.marker(sampled.coord, { icon: drvIcon }).addTo(navLayerGroup);
+
+  if (lockDriver3D) {
+    navMap.setView(sampled.coord, S.is3DNav ? 16.35 : 15.5, { animate: false });
+    apply3DHeadingCamera(sampled.bearing, false);
+  } else {
+    navMap.fitBounds(L.latLngBounds(activeLegCoords), { padding: [85, 85], animate: true, duration: 0.4 });
+    apply3DHeadingCamera(0, false);
+  }
+  return activeLegCoords;
+}
+
+export function updateNavDriverStep(prog) {
+  if (!activeLegCoords.length || !navMap || !navDriverMarker) return;
+  const sampled = samplePolylineByDistance(activeLegCoords, prog);
+  S.navBearing = sampled.bearing;
+  navDriverMarker.setLatLng(sampled.coord);
+  navMap.setView(sampled.coord, S.is3DNav ? 16.35 : 15.5, { animate: false });
+  apply3DHeadingCamera(sampled.bearing, true);
+}
+
+export function getHomeMap() { return homeMap; }
+export function getNavMap() { return navMap; }
