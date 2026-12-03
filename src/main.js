@@ -1,72 +1,41 @@
 import './styles/app.css';
+import { D, fmt } from './state/store.js';
 import {
-  S, SVC, DRV_COORDS, DEST_PRESETS, ORDERS_POOL,
-  fmt, km1, nowT, slotIdx, setDriverCoords, computeEffectiveFee
-} from './state/store.js';
+  subscribeIncomingCustomerOrders,
+  subscribeActiveDriverOrder,
+  publishDriverGps,
+  acceptCustomerOrder,
+  markArrivedAtPickup,
+  confirmItemPhotoAndUnlockRecipientQris,
+  confirmRecipientQrisPaidOnDriver,
+  completeDriverOrder,
+  sendDriverChatMessage,
+  subscribeDriverOrderChat
+} from './services/driverSyncService.js';
 import {
-  FIREBASE_CONFIG, firebaseEmailLogin, firebaseEmailRegister, firebaseGoogleSignIn, firebaseSignOut
-} from './config/firebase.js';
-import { playRingtonePreview } from './services/audio.js';
-import {
-  isDarkEffective, initHomeLeaflet, initNavLeaflet, fitNavMap, updateNavDriverStep,
-  syncLiveDriverMarkerOnNav, getActiveLegCoords, getHomeMap, getNavMap
-} from './services/mapService.js';
-import { searchJabodetabekPlaces } from './services/placesService.js';
-import {
-  syncDriverPresence,
-  createCustomerOrder,
-  subscribeSearchingOrders,
-  claimOrderAtomic,
-  hydrateOrderForDriver,
-  updateOrderDispatchProgress,
-  subscribeCustomerOrderStatus
-} from './services/dispatchService.js';
-import {
-  getGeofenceInfo,
-  startLiveGPSWatch,
-  stopLiveGPSWatch,
-  syncWakeLock,
-  releaseWakeLock
-} from './services/gpsWakeLockService.js';
-import {
-  evaluateAutoOffRoute,
-  triggerGeofenceEnterAlert,
-  resetGeofenceAlert,
-  enqueueChainedOrder,
-  shiftNextChainedOrder,
-  clearChainedQueue
-} from './services/rerouteChainedService.js';
-import {
-  initOfflineQueueCounter,
-  flushOfflineSyncQueue,
-  recordOrderAuditEvent
-} from './services/auditOfflineService.js';
+  getUnifiedWalletId,
+  ensureUnifiedWallet,
+  subscribeUnifiedWallet,
+  subscribeWalletLedger,
+  updateWalletPin,
+  createTopupQrisSession,
+  confirmTopupQrisPaid
+} from './services/walletService.js';
 import { ic } from './views/icons.js';
-import { renderAuthView } from './views/authView.js';
-import { renderHomeView } from './views/homeView.js';
-import { renderNavView } from './views/navView.js';
-import { renderCustomerView } from './views/customerView.js';
-import { renderDestinationView } from './views/destinationView.js';
-import { renderEarningsView } from './views/earningsView.js';
-import { renderWalletView } from './views/walletView.js';
-import { renderSettingsView } from './views/settingsView.js';
-import { renderCompletedView } from './views/completedView.js';
-import { SHEETS } from './views/sheets.js';
+import {
+  renderDriverAuthView,
+  renderRadarView,
+  renderActiveDriverOrderView,
+  renderDriverWalletView,
+  renderDriverSheets
+} from './views/driverViews.js';
 
 const $ = (s, r = document) => r.querySelector(s);
-let simRafId = null;
-let simLastTs = 0;
-let qrisTimer = null;
-let callTimer = null;
-let incomingTimer = null;
-let unsubDispatch = null;
-let unsubCustOrder = null;
-
-function applyTheme() {
-  if (S.theme === 'auto') document.documentElement.removeAttribute('data-theme');
-  else document.documentElement.setAttribute('data-theme', S.theme);
-  document.querySelectorAll('.mapwrap').forEach(mw => mw.classList.toggle('is-dark', isDarkEffective()));
-}
+let unsubRadar = null;
+let unsubActiveOrder = null;
+let unsubChat = null;
+let unsubWallet = null;
+let unsubLedger = null;
 
 function toast(msg) {
   const t = document.createElement('div');
@@ -76,752 +45,207 @@ function toast(msg) {
   setTimeout(() => t.remove(), 2500);
 }
 
-function stopSim() {
-  S.simRunning = false;
-  if (simRafId) {
-    cancelAnimationFrame(simRafId);
-    simRafId = null;
-  }
-  simLastTs = 0;
-}
-
-function clearIncomingCountdown() {
-  if (incomingTimer) {
-    clearInterval(incomingTimer);
-    incomingTimer = null;
-  }
-}
-
-function puckHtml() {
-  return `<div class="drv-puck"><div class="drv-pulse"></div><div class="drv-puck-core">${ic('navi', 12)}</div></div>`;
-}
-
 function openSheet(name) {
-  S.sh = { name };
+  D.sh = name;
   $('#sheetwrap').hidden = false;
-  $('#sheet').innerHTML = `<div class="grab"></div>` + SHEETS[name]();
+  $('#sheet').innerHTML = `<div class="grab"></div>` + renderDriverSheets(name);
 }
 
 function closeSheet() {
-  if (S.sh && S.sh.name === 'incoming') {
-    clearIncomingCountdown();
-    S.incomingOrder = null;
-  }
-  S.sh = null;
+  D.sh = null;
   $('#sheetwrap').hidden = true;
-  if (qrisTimer) { clearInterval(qrisTimer); qrisTimer = null; }
-  if (callTimer) { clearInterval(callTimer); callTimer = null; }
 }
 
-function refreshGeofenceAndAlerts() {
-  if (S.screen !== 'navigasi' || !S.order) return;
-  const gf = getGeofenceInfo(S.order);
-  const strip = $('#geofence-strip');
-  const distEl = $('#geofence-dist');
-  const label = gf.meters === null ? 'Siap' : (gf.meters >= 1000 ? `${km1(gf.meters / 1000)} km` : `${gf.meters} m`);
-  if (distEl) distEl.textContent = label;
-  if (strip) {
-    strip.classList.toggle('in-zone', gf.inside);
-    const spans = strip.querySelectorAll('span');
-    if (spans[1]) spans[1].textContent = gf.inside ? 'Dalam Radius ✓' : 'Di Luar Radius';
-  }
-  triggerGeofenceEnterAlert(S.order, gf, meters => {
-    toast(`Masuk radius geofence 50m (${meters}m) · Siap konfirmasi!`);
+async function initDriverEcosystem() {
+  D.walletId = getUnifiedWalletId(D.driverEmail);
+  const w = await ensureUnifiedWallet({
+    walletId: D.walletId,
+    ownerName: D.driverName,
+    ownerEmail: D.driverEmail,
+    initialBalance: 150000
   });
-}
+  if (w && typeof w.balance === 'number') D.walletSaldo = w.balance;
 
-function activateHydratedOrder(hydrated) {
-  stopSim();
-  resetGeofenceAlert();
-  S.order = hydrated;
-  S.chatMsgs = [{
-    from: 'them',
-    text: `Halo Kak ${S.name.split(' ')[0]}, titik lokasi sudah sesuai pin ya. Pembayaran ${hydrated.payFixed === 'cash' ? 'TUNAI' : 'QRIS'}.`,
-    time: nowT()
-  }];
-  S.minimized = false;
-  S.showAllPoints = false;
-  S.is3DNav = true;
-  S.offRoute = false;
-  S.simProgress = 0;
-  S.smoothBearing = 0;
-  S.appActiveForNext = true;
-  S.online = true;
-  S.pop = null;
-}
-
-function startDispatchListener() {
-  if (unsubDispatch) {
-    unsubDispatch();
-    unsubDispatch = null;
-  }
-  if (!S.authed) return;
-  syncDriverPresence();
-  startLiveGPSWatch({
-    onPosition: coord => {
-      if (S.screen === 'navigasi' && S.order) {
-        syncLiveDriverMarkerOnNav(coord);
-        evaluateAutoOffRoute(coord, getActiveLegCoords(), meters => {
-          toast(`Keluar jalur (${meters}m) · Rute ulang otomatis`);
-          fitNavMap(S.simProgress, true, puckHtml());
-          render();
-        });
-        refreshGeofenceAndAlerts();
-      }
-    },
-    onSyncPresence: () => syncDriverPresence()
+  if (unsubWallet) unsubWallet();
+  unsubWallet = subscribeUnifiedWallet(D.walletId, data => {
+    if (typeof data.balance === 'number') {
+      D.walletSaldo = data.balance;
+      render();
+    }
   });
 
-  unsubDispatch = subscribeSearchingOrders(matchedOrder => {
-    if (S.incomingOrder) return;
-    if (S.smartTools.sambarOtomatis) {
-      acceptIncomingOrder(matchedOrder);
-      return;
+  if (unsubLedger) unsubLedger();
+  unsubLedger = subscribeWalletLedger(D.walletId, rows => {
+    D.walletLedger = rows;
+    if (D.screen === 'wallet') render();
+  });
+
+  if (unsubRadar) unsubRadar();
+  unsubRadar = subscribeIncomingCustomerOrders(orders => {
+    D.incomingOrders = orders;
+    if (D.screen === 'radar') render();
+  });
+
+  await publishDriverGps(D.coord);
+}
+
+function attachActiveOrderSync(orderId) {
+  if (unsubActiveOrder) unsubActiveOrder();
+  if (unsubChat) unsubChat();
+
+  unsubActiveOrder = subscribeActiveDriverOrder(orderId, latest => {
+    D.activeOrder = latest;
+    if (latest.dispatchStatus === 'cancelled') {
+      toast('Pelanggan membatalkan order.');
+      D.activeOrder = null;
+      D.screen = 'radar';
     }
-    S.incomingOrder = matchedOrder;
-    S.incomingSec = 15;
-    playRingtonePreview(S.ringtone);
-    openSheet('incoming');
-    clearIncomingCountdown();
-    incomingTimer = setInterval(() => {
-      if (!S.incomingOrder || !S.sh || S.sh.name !== 'incoming') {
-        clearIncomingCountdown();
-        return;
-      }
-      S.incomingSec--;
-      if (S.incomingSec <= 0) {
-        clearIncomingCountdown();
-        S.incomingOrder = null;
-        closeSheet();
-        toast('Penawaran order dilewati otomatis');
-        return;
-      }
-      openSheet('incoming');
-    }, 1000);
+    render();
+  });
+
+  unsubChat = subscribeDriverOrderChat(orderId, msgs => {
+    D.chatMsgs = msgs;
+    if (D.sh === 'chat') openSheet('chat');
   });
 }
-
-async function acceptIncomingOrder(candidate = null) {
-  const target = candidate || S.incomingOrder;
-  if (!target) return;
-  clearIncomingCountdown();
-  S.incomingOrder = null;
-  closeSheet();
-
-  const res = await claimOrderAtomic(target.id);
-  if (!res.ok) {
-    toast(res.reason || 'Order sudah diambil driver lain');
-    return;
-  }
-
-  const hydrated = hydrateOrderForDriver(target);
-  await updateOrderDispatchProgress(hydrated.id, 'assigned');
-
-  if (S.order && S.order.status !== 'done') {
-    const queued = enqueueChainedOrder(hydrated);
-    if (queued) {
-      playRingtonePreview(S.ringtone);
-      toast(`Order #${hydrated.id} diamankan ke antrean beruntun!`);
-      render();
-    } else {
-      toast('Antrean beruntun penuh (maks. 2 order)');
-    }
-    return;
-  }
-
-  activateHydratedOrder(hydrated);
-  playRingtonePreview(S.ringtone);
-  toast(`Order #${hydrated.id} (${hydrated.payFixed === 'cash' ? 'TUNAI' : 'QRIS'}) diterima!`);
-  go('navigasi');
-}
-
-function loginUser(profile) {
-  S.authed = true;
-  if (profile.name) S.name = profile.name;
-  if (profile.email) S.email = profile.email;
-  if (profile.plate) S.plate = profile.plate;
-  if (profile.phone) S.phone = profile.phone;
-  if (profile.provider) S.authProvider = profile.provider;
-  try {
-    localStorage.setItem('ojol_driver_session', JSON.stringify({
-      name: S.name,
-      email: S.email,
-      plate: S.plate,
-      phone: S.phone,
-      provider: S.authProvider
-    }));
-  } catch (_) {}
-  syncWakeLock();
-  startDispatchListener();
-  toast(`Selamat datang, ${S.name}!`);
-  go('beranda');
-}
-
-async function triggerSimulatedDispatchOrder(forcedKey = null) {
-  if (!S.authed) S.authed = true;
-  const enabled = Object.keys(S.svcOn).filter(k => S.svcOn[k]);
-  let pool = ORDERS_POOL.filter(o => enabled.includes(o.svc));
-  if (forcedKey) pool = ORDERS_POOL.filter(o => o.subType === forcedKey || o.svc === forcedKey);
-  else if (!pool.length) pool = ORDERS_POOL;
-
-  pool = [...pool].sort((a, b) => (a.pk || 1) - (b.pk || 1));
-  const raw = pool[S.simIdx % pool.length];
-  S.simIdx++;
-
-  if (!S.online) {
-    S.online = true;
-    await syncDriverPresence();
-  }
-  await createCustomerOrder(raw);
-}
-
-function getCurrentWaypoint() {
-  const o = S.order;
-  if (!o || !o.isMulti || !o.waypoints) return null;
-  return o.waypoints[o.wpIdx] || o.waypoints[o.waypoints.length - 1];
-}
-
-function pressSudahSampai() {
-  const o = S.order;
-  if (!o) return;
-  const gf = getGeofenceInfo(o);
-  if (!gf.inside && S.simProgress < 0.96) {
-    toast(`Masih ${gf.meters}m dari titik (geofence 50m). Dekati titik lokasi!`);
-  }
-  stopSim();
-  S.simProgress = 0;
-  S.offRoute = false;
-  updateOrderDispatchProgress(o.id, 'arrived_pickup');
-  if (o.isMulti) {
-    o.wpPhase = 'arrived_photo';
-    const wp = getCurrentWaypoint();
-    render();
-    const firstPending = wp.items.find(it => !it.photoTaken);
-    if (firstPending) {
-      o.activePhotoItem = firstPending.id;
-      openSheet('camera');
-    }
-    return;
-  }
-  o.status = 'at_pickup';
-  toast('Tiba di titik penjemputan');
-  render();
-}
-
-function takeItemPhoto() {
-  const o = S.order;
-  if (!o || !o.isMulti) return;
-  const wp = getCurrentWaypoint();
-  if (wp && wp.items) {
-    const target = wp.items.find(it => it.id === o.activePhotoItem) || wp.items.find(it => !it.photoTaken);
-    if (target) {
-      target.photoTaken = true;
-      recordOrderAuditEvent({
-        orderId: o.id,
-        pointNum: wp.pointNum,
-        code: target.code,
-        action: wp.type === 'pickup' ? 'PHOTO_PICKUP' : 'PHOTO_DELIVERY',
-        note: `${wp.type === 'pickup' ? 'Ambil' : 'Serah'} · ${target.recipient}`
-      });
-      toast(`Foto & audit kode #${target.code} tersimpan!`);
-    }
-    if (wp.items.every(it => it.photoTaken)) o.wpPhase = 'ready_to_confirm';
-  }
-  closeSheet();
-  render();
-}
-
-function confirmPickupOrDropWaypoint() {
-  const o = S.order;
-  if (!o || !o.isMulti) return;
-  const wp = getCurrentWaypoint();
-  const missing = wp.items.find(it => !it.photoTaken);
-  if (missing) {
-    toast(`Wajib foto kode #${missing.code} terlebih dahulu!`);
-    o.activePhotoItem = missing.id;
-    openSheet('camera');
-    return;
-  }
-  stopSim();
-  resetGeofenceAlert();
-  S.simProgress = 0;
-  S.offRoute = false;
-  o.driverPos = [...wp.coord];
-  if (o.wpIdx < o.waypoints.length - 1) {
-    o.wpIdx++;
-    o.wpPhase = 'to_point';
-    const nextWp = getCurrentWaypoint();
-    if (nextWp.type === 'drop') {
-      nextWp.items.forEach(it => { it.photoTaken = false; });
-      updateOrderDispatchProgress(o.id, 'in_transit');
-    }
-    toast(`Lanjut ke Titik ${nextWp.pointNum}`);
-    render();
-    fitNavMap(0, true, puckHtml(), w => toast(`${w.label}: ${w.senderName}`));
-  } else {
-    completeOrderFinal();
-  }
-}
-
-function completeOrderFinal() {
-  const o = S.order;
-  if (!o) return;
-  stopSim();
-  resetGeofenceAlert();
-  closeSheet();
-  if (o.isMulti && Array.isArray(o.waypoints) && o.waypoints.length) {
-    setDriverCoords(o.waypoints[o.waypoints.length - 1].coord);
-  } else if (o.dCoord) {
-    setDriverCoords(o.dCoord);
-  }
-  updateOrderDispatchProgress(o.id, 'completed');
-  const effFee = computeEffectiveFee(o.fee);
-  const finalNet = o.fare + o.bonus - effFee;
-  S.earn.tarif += o.fare;
-  S.earn.bonus += o.bonus;
-  S.earn.potongan -= effFee;
-  S.bySvc[o.svc] = (S.bySvc[o.svc] || 0) + finalNet;
-  S.slots[slotIdx()] += finalNet;
-  S.orders++;
-  S.lifetimeOrders++;
-  if (o.payFixed === 'qris') {
-    S.saldo += finalNet;
-    S.settlementQrisToday += finalNet;
-  } else {
-    S.saldo -= effFee;
-    S.settlementCashToday += (o.fare + effFee);
-  }
-  S.tx.unshift({ t: `Order ${o.kind} (${o.payFixed.toUpperCase()})`, d: `Hari ini, ${nowT()}`, a: finalNet, k: SVC[o.svc].ic });
-  S.online = S.appActiveForNext;
-  syncDriverPresence();
-  go('selesai');
-}
-
-function startSimMovement() {
-  if (S.simRunning) {
-    stopSim();
-    toast('Perjalanan dijeda');
-    render();
-    return;
-  }
-  if (!S.order) return;
-  if (S.simProgress >= 1) S.simProgress = 0;
-  S.simRunning = true;
-  S.is3DNav = true;
-  const wpLabel = S.order.isMulti ? `Titik ${getCurrentWaypoint().pointNum}` : 'Titik Tujuan';
-  render();
-
-  const durationMs = 6500;
-  const stepFrame = ts => {
-    if (!S.order || !S.simRunning) { stopSim(); return; }
-    if (!simLastTs) simLastTs = ts;
-    const dt = Math.min(80, ts - simLastTs);
-    simLastTs = ts;
-    S.simProgress = Math.min(1, S.simProgress + dt / durationMs);
-    updateNavDriverStep(S.simProgress);
-    refreshGeofenceAndAlerts();
-    const sp = $('#live-speed');
-    if (sp) sp.textContent = String(Math.round(34 + Math.sin(S.simProgress * Math.PI) * 14));
-
-    if (S.simProgress >= 1) {
-      stopSim();
-      toast(`Tiba di ${wpLabel}! Tekan Sudah Sampai`);
-      render();
-      return;
-    }
-    simRafId = requestAnimationFrame(stepFrame);
-  };
-  simRafId = requestAnimationFrame(stepFrame);
-}
-
-function locateRealGPS() {
-  const hm = getHomeMap();
-  if (!navigator.geolocation) {
-    if (hm) hm.flyTo(DRV_COORDS, 15.5, { animate: true, duration: .4 });
-    toast('Lokasi dipusatkan (Jabodetabek)');
-    return;
-  }
-  navigator.geolocation.getCurrentPosition(
-    pos => {
-      setDriverCoords([pos.coords.latitude, pos.coords.longitude]);
-      S.gpsLiveActive = true;
-      S.gpsAccuracyM = Math.round(pos.coords.accuracy || 10);
-      S.gpsStreet = `GPS Live (±${S.gpsAccuracyM}m) · ${DRV_COORDS[0].toFixed(4)}, ${DRV_COORDS[1].toFixed(4)}`;
-      syncDriverPresence();
-      if (hm) hm.flyTo(DRV_COORDS, 16, { animate: true, duration: .4 });
-      render();
-      toast('Lokasi GPS perangkat diperbarui');
-    },
-    () => {
-      if (hm) hm.flyTo(DRV_COORDS, 15.5, { animate: true, duration: .4 });
-      toast('Lokasi dipusatkan ke titik siaga');
-    },
-    { timeout: 3000 }
-  );
-}
-
-const VIEWS = {
-  beranda: renderHomeView,
-  navigasi: renderNavView,
-  pelanggan: () => renderCustomerView(S.customerOrder),
-  tujuan: renderDestinationView,
-  pendapatan: renderEarningsView,
-  dompet: renderWalletView,
-  pengaturan: renderSettingsView,
-  selesai: renderCompletedView
-};
-
-const NAVS = [
-  ['beranda', 'Beranda', 'home'],
-  ['tujuan', 'Tujuan', 'compass'],
-  ['pendapatan', 'Pendapatan', 'chart'],
-  ['dompet', 'Dompet', 'wallet'],
-  ['pengaturan', 'Akun', 'user']
-];
 
 function render() {
-  applyTheme();
   const sc = $('#screen');
-  const fill = S.authed && (S.screen === 'beranda' || S.screen === 'navigasi');
-  sc.className = 'screen' + (fill ? ' fill' : '');
-
-  if (!S.authed) {
-    sc.innerHTML = renderAuthView();
+  if (!D.authed) {
+    sc.innerHTML = renderDriverAuthView();
     $('#nav-wrap').hidden = true;
     return;
   }
 
-  sc.innerHTML = (VIEWS[S.screen] || renderHomeView)();
-  const navWrap = $('#nav-wrap');
-  navWrap.hidden = ['navigasi', 'selesai'].includes(S.screen);
-  $('#nav').innerHTML = NAVS.map(([k, n, i]) =>
-    `<button class="${S.screen === k ? 'on' : ''}" data-act="go" data-v="${k}">${ic(i, 18)}${n}</button>`
+  $('#nav-wrap').hidden = false;
+  if (D.screen === 'active') sc.innerHTML = renderActiveDriverOrderView();
+  else if (D.screen === 'wallet') sc.innerHTML = renderDriverWalletView();
+  else sc.innerHTML = renderRadarView();
+
+  const navs = [
+    ['radar', 'Radar Order', 'navi'],
+    ['active', 'Order Aktif', 'box'],
+    ['wallet', 'Dompet', 'wallet']
+  ];
+  $('#nav').innerHTML = navs.map(([k, n, i]) =>
+    `<button class="${D.screen === k ? 'on' : ''}" data-act="go" data-v="${k}">${ic(i, 18)}${n}</button>`
   ).join('');
-
-  if (S.screen === 'beranda') setTimeout(() => initHomeLeaflet(puckHtml()), 20);
-  if (S.screen === 'navigasi') {
-    setTimeout(() => initNavLeaflet(puckHtml(), (p, lock) => fitNavMap(p, lock, puckHtml(), w => toast(`${w.label}: ${w.senderName}`))), 20);
-  }
-}
-
-function go(name) {
-  if (name === 'navigasi' && !S.order) name = 'beranda';
-  S.screen = name;
-  S.pop = null;
-  render();
 }
 
 const ACTIONS = {
-  go: v => { closeSheet(); go(v); },
-  'auth-tab': v => { S.authTab = v; render(); },
-  'submit-auth': async () => {
-    const em = ($('#auth-email')?.value || '').trim() || 'driver@ojol.id';
-    const pw = ($('#auth-pass')?.value || '').trim() || '12345678';
-    const nm = ($('#auth-name')?.value || '').trim() || S.name;
-    const ph = ($('#auth-phone')?.value || '').trim() || S.phone;
-    const pl = ($('#auth-plate')?.value || '').trim() || S.plate;
-    try {
-      if (S.authTab === 'register') await firebaseEmailRegister(em, pw);
-      else await firebaseEmailLogin(em, pw);
-    } catch (_) {}
-    loginUser({ name: nm, email: em, phone: ph, plate: pl, provider: `Firebase Email (${FIREBASE_CONFIG.projectId})` });
-  },
-  'google-auth': async () => {
-    let name = S.name;
-    let email = S.email;
-    try {
-      const cred = await firebaseGoogleSignIn();
-      if (cred?.user?.displayName) name = cred.user.displayName;
-      if (cred?.user?.email) email = cred.user.email;
-    } catch (_) {}
-    loginUser({ name, email, provider: `Google Sign-In (${FIREBASE_CONFIG.projectId})` });
-  },
-  logout: async () => {
-    stopSim();
-    stopLiveGPSWatch();
-    clearChainedQueue();
-    await releaseWakeLock();
-    clearIncomingCountdown();
-    if (unsubDispatch) { unsubDispatch(); unsubDispatch = null; }
-    S.online = false;
-    await syncDriverPresence();
-    await firebaseSignOut();
-    S.authed = false;
-    S.order = null;
-    S.incomingOrder = null;
-    try { localStorage.removeItem('ojol_driver_session'); } catch (_) {}
-    toast('Berhasil keluar akun');
+  go: v => { closeSheet(); D.screen = v; render(); },
+  'drv-login': async () => {
+    D.driverName = ($('#drv-name')?.value || '').trim() || D.driverName;
+    D.driverEmail = ($('#drv-email')?.value || '').trim() || D.driverEmail;
+    D.driverPlate = ($('#drv-plate')?.value || '').trim() || D.driverPlate;
+    D.authed = true;
+    await initDriverEcosystem();
+    toast('Driver online & terhubung ke App Customer!');
     render();
   },
-  online: () => {
-    S.online = !S.online;
-    syncDriverPresence();
-    toast(S.online ? 'Status ON · Mendengarkan order Firestore' : 'Status OFF');
+  'toggle-online': async () => {
+    D.online = !D.online;
+    await publishDriverGps(D.coord);
+    toast(D.online ? 'Radar Order Aktif' : 'Status Offline');
     render();
   },
-  auto: () => {
-    S.auto = !S.auto;
-    S.smartTools.sambarOtomatis = S.auto;
-    toast(S.auto ? 'Auto Order / Sambar Otomatis ON' : 'Auto Order OFF');
-    render();
+  'open-topup-sheet': () => {
+    D.activeTopupSession = null;
+    openSheet('topup-qris');
   },
-  heat: () => { S.heat = !S.heat; render(); },
-  'zoom-home-in': () => getHomeMap()?.zoomIn(0.5),
-  'zoom-home-out': () => getHomeMap()?.zoomOut(0.5),
-  recenter: () => locateRealGPS(),
-  'zoom-nav-in': () => getNavMap()?.zoomIn(0.5),
-  'zoom-nav-out': () => getNavMap()?.zoomOut(0.5),
-  'recenter-nav': () => { S.is3DNav = true; fitNavMap(S.simProgress, true, puckHtml()); toast('Fokus 3D ke arah jalur'); },
-  'toggle-3d': () => { S.is3DNav = !S.is3DNav; fitNavMap(S.simProgress, true, puckHtml()); render(); },
-  'arahkan-minimize': () => {
-    S.minimized = true;
-    S.is3DNav = true;
-    S.showAllPoints = false;
-    render();
-    setTimeout(() => fitNavMap(S.simProgress, true, puckHtml()), 40);
-    toast('Panel diminimalkan · Fokus penuh navigasi 3D');
+  'pick-topup-nominal': v => {
+    D.topupNominal = Number(v);
+    D.activeTopupSession = null;
+    openSheet('topup-qris');
   },
-  'toggle-points-list': () => { S.showAllPoints = !S.showAllPoints; render(); },
-  'toggle-min': () => { S.minimized = !S.minimized; render(); },
-  'toggle-sim': () => startSimMovement(),
-  'sim-reroute': () => {
-    S.offRoute = !S.offRoute;
-    toast(S.offRoute ? 'Menyimpang! Menghitung rute tercepat baru...' : 'Kembali ke rute utama');
-    fitNavMap(S.simProgress, true, puckHtml());
-    render();
-  },
-  'sudah-sampai': () => pressSudahSampai(),
-  'photo-item': v => { if (S.order) S.order.activePhotoItem = v; openSheet('camera'); },
-  'capture-photo': () => takeItemPhoto(),
-  'confirm-wp': () => confirmPickupOrDropWaypoint(),
-  'pax-boarded': () => {
-    if (S.order) {
-      S.order.status = 'to_drop';
-      resetGeofenceAlert();
-      updateOrderDispatchProgress(S.order.id, 'in_transit');
-      render();
-      fitNavMap(0, true, puckHtml());
-    }
-  },
-  'pax-arrive-drop': () => completeOrderFinal(),
-  'toggle-next-app': () => { S.appActiveForNext = !S.appActiveForNext; toast(S.appActiveForNext ? 'Tetap ON setelah order' : 'OFF otomatis setelah order selesai'); render(); },
-  pop: v => { S.pop = S.pop === v ? null : v; render(); },
-  popclose: () => { S.pop = null; render(); },
-  'set-mapstyle': v => { S.mapStyle = v; S.pop = null; render(); toast('Gaya peta diperbarui'); },
-  svc: v => {
-    const on = Object.keys(S.svcOn).filter(k => S.svcOn[k]);
-    if (S.svcOn[v] && on.length === 1) { toast('Minimal 1 layanan aktif'); return; }
-    S.svcOn[v] = !S.svcOn[v];
-    syncDriverPresence();
-    render();
-  },
-  'accept-incoming': () => acceptIncomingOrder(),
-  'decline-incoming': () => {
-    clearIncomingCountdown();
-    S.incomingOrder = null;
-    closeSheet();
-    toast('Order dilewati');
-  },
-  'publish-customer-order': async v => {
-    const tpl = ORDERS_POOL[+v] || ORDERS_POOL[0];
-    if (!S.online) {
-      S.online = true;
-      await syncDriverPresence();
-    }
-    const created = await createCustomerOrder(tpl);
-    S.customerOrder = created;
-    if (unsubCustOrder) unsubCustOrder();
-    unsubCustOrder = subscribeCustomerOrderStatus(created.id, latest => {
-      S.customerOrder = latest;
-      if (S.screen === 'pelanggan') render();
+  'generate-topup-qris': async () => {
+    D.activeTopupSession = await createTopupQrisSession({
+      walletId: D.walletId,
+      ownerName: D.driverName,
+      amount: D.topupNominal,
+      role: 'driver'
     });
-    toast(`Order #${created.id} dikirim ke antrean Firestore!`);
-    render();
+    openSheet('topup-qris');
   },
-  'sim-food-double': () => triggerSimulatedDispatchOrder('food-double'),
-  'sim-instant-multi': () => triggerSimulatedDispatchOrder('instant-multi'),
-  'start-next-chained': () => {
-    const next = shiftNextChainedOrder();
-    if (!next) { S.order = null; go('beranda'); return; }
-    activateHydratedOrder(next);
-    toast(`Memulai order beruntun #${next.id}`);
-    go('navigasi');
-  },
-  'sync-offline-now': async () => {
-    const n = await flushOfflineSyncQueue();
-    toast(n ? `${n} catatan audit berhasil disinkronkan` : 'Semua data sudah tersinkron');
-    render();
-  },
-  'search-jabodetabek': async () => {
-    const q = $('#dest-query')?.value || '';
-    S.destSearching = true;
-    render();
-    const res = await searchJabodetabekPlaces(q);
-    S.destSearching = false;
-    if (res.error) toast(res.error);
-    S.destSearchResults = res.items;
-    render();
-  },
-  'apply-search-dest': v => { const it = S.destSearchResults[+v]; if (it) { S.destination = it; toast(`Tujuan searah: ${it.name}`); render(); } },
-  'pick-preset-dest': v => { const it = DEST_PRESETS[+v]; if (it) { S.destination = it; toast(`Tujuan searah: ${it.name}`); render(); } },
-  'clear-dest': () => { S.destination = null; render(); },
-  'set-period': v => { S.earnPeriod = v; render(); },
-  'open-topup': () => { S.topupStep = 'select'; openSheet('topup'); },
-  'pick-topup': v => { S.topupAmt = +v; openSheet('topup'); },
-  'generate-qris': () => {
-    S.topupStep = 'qr';
-    S.qrisSeconds = 900;
-    openSheet('topup');
-    if (qrisTimer) clearInterval(qrisTimer);
-    qrisTimer = setInterval(() => {
-      if (!S.sh || S.sh.name !== 'topup' || S.topupStep !== 'qr') { clearInterval(qrisTimer); return; }
-      S.qrisSeconds = Math.max(0, S.qrisSeconds - 1);
-      openSheet('topup');
-    }, 1000);
-  },
-  'back-topup-select': () => { if (qrisTimer) clearInterval(qrisTimer); S.topupStep = 'select'; openSheet('topup'); },
-  'confirm-topup-qris': () => {
-    S.saldo += S.topupAmt;
-    S.tx.unshift({ t: 'Top Up Saldo via QRIS', d: `Hari ini, ${nowT()}`, a: S.topupAmt, k: 'wallet' });
+  'confirm-topup-paid': async () => {
+    if (!D.activeTopupSession) return;
+    const sess = D.activeTopupSession;
+    await confirmTopupQrisPaid(sess.txId, sess);
+    D.walletSaldo += Number(sess.amount);
+    D.activeTopupSession = null;
     closeSheet();
-    toast(`Top up ${fmt(S.topupAmt)} berhasil masuk!`);
+    toast(`Top Up QRIS ${fmt(sess.amount)} masuk ke Dompet Terpadu!`);
     render();
   },
-  'set-radius': v => {
-    S.radiusKm = +v;
-    syncDriverPresence();
-    toast(S.radiusKm ? `Radius maksimal ${S.radiusKm} km` : 'Semua jarak aktif');
-    render();
-  },
-  'test-ringtone': () => { playRingtonePreview(S.ringtone); toast('Memutar pratinjau nada dering...'); },
-  'toggle-smart': (_v, el) => {
-    const k = el.getAttribute('aria-label');
-    if (k && k in S.smartTools) {
-      S.smartTools[k] = !S.smartTools[k];
-      if (k === 'sambarOtomatis') S.auto = S.smartTools[k];
-      render();
+  'save-drv-pin': async () => {
+    const pin = ($('#drv-new-pin')?.value || '').trim();
+    if (!/^\d{6}$/.test(pin)) {
+      toast('PIN harus 6 digit angka');
+      return;
     }
+    await updateWalletPin(D.walletId, pin);
+    closeSheet();
+    toast('PIN Dompet Terpadu diperbarui!');
   },
-  'toggle-keep': async () => {
-    S.keepScreenOn = !S.keepScreenOn;
-    await syncWakeLock();
-    toast(S.keepScreenOn ? 'Wake Lock aktif: layar tetap menyala' : 'Wake Lock nonaktif');
+  'accept-order': async v => {
+    const target = D.incomingOrders.find(x => x.id === v);
+    if (!target) return;
+    const accepted = await acceptCustomerOrder(target);
+    D.activeOrder = accepted;
+    attachActiveOrderSync(accepted.id);
+    D.screen = 'active';
+    toast(`Order #${accepted.id} berhasil diambil!`);
     render();
   },
-  'ext-map': () => toast('Membuka aplikasi peta eksternal...'),
-  'pick-cancel-reason': v => { S.cancelReason = v; openSheet('cancel-confirm'); },
-  'confirm-cancel-order': () => {
-    stopSim();
-    const r = S.cancelReason;
-    if (S.order) updateOrderDispatchProgress(S.order.id, 'cancelled', { cancelReason: r });
-    S.order = null;
-    closeSheet();
-    toast(`Order dibatalkan: ${r}`);
-    go('beranda');
+  'drv-arrived': async () => {
+    if (!D.activeOrder) return;
+    await markArrivedAtPickup(D.activeOrder.id);
+    toast('Status tiba di titik jemput dikirim ke Customer!');
   },
-  'send-chat': v => {
-    S.chatMsgs.push({ from: 'me', text: v, time: nowT() });
-    openSheet('chatpax');
-    setTimeout(() => {
-      if (!S.sh || S.sh.name !== 'chatpax') return;
-      S.chatMsgs.push({ from: 'them', text: 'Baik Kak, terima kasih infonya. Ditunggu ya!', time: nowT() });
-      openSheet('chatpax');
-    }, 700);
+  'drv-photo-barang': async () => {
+    if (!D.activeOrder) return;
+    D.activeOrder = await confirmItemPhotoAndUnlockRecipientQris(D.activeOrder);
+    toast(
+      D.activeOrder.qrisPayer === 'recipient'
+        ? 'Foto tersimpan! Kode QRIS penerima sekarang muncul.'
+        : 'Bukti foto tersimpan! Menuju lokasi tujuan.'
+    );
+    render();
   },
-  'send-chat-input': () => {
-    const txt = ($('#chat-input')?.value || '').trim();
-    if (txt) ACTIONS['send-chat'](txt);
+  'drv-confirm-recipient-qris': async () => {
+    if (!D.activeOrder) return;
+    await confirmRecipientQrisPaidOnDriver(D.activeOrder);
+    toast('Pembayaran QRIS penerima terverifikasi lunas!');
   },
-  'open-call': () => {
-    S.callSec = 0;
-    S.callMuted = false;
-    S.callSpeaker = true;
-    openSheet('voip');
-    if (callTimer) clearInterval(callTimer);
-    callTimer = setInterval(() => {
-      if (!S.sh || S.sh.name !== 'voip') { clearInterval(callTimer); return; }
-      S.callSec++;
-      openSheet('voip');
-    }, 1000);
+  'drv-complete-order': async () => {
+    if (!D.activeOrder) return;
+    const completed = D.activeOrder;
+    await completeDriverOrder(completed);
+    D.activeOrder = null;
+    D.screen = 'radar';
+    toast('Order selesai! Penghasilan masuk ke Dompet Terpadu.');
+    render();
   },
-  'toggle-mute': () => { S.callMuted = !S.callMuted; openSheet('voip'); },
-  'toggle-speaker': () => { S.callSpeaker = !S.callSpeaker; openSheet('voip'); },
-  'end-call': () => { closeSheet(); toast('Panggilan VoIP berakhir'); },
-  doneok: () => { S.order = null; go('beranda'); },
+  'sim-move-gps': async () => {
+    D.coord = [D.coord[0] - 0.0012, D.coord[1] + 0.0009];
+    await publishDriverGps(D.coord);
+    toast('Koordinat GPS driver terkirim ke peta Customer!');
+  },
+  'open-chat': () => openSheet('chat'),
+  'send-drv-chat': async () => {
+    const txt = ($('#drv-chat-inp')?.value || '').trim();
+    if (!txt || !D.activeOrder) return;
+    await sendDriverChatMessage(D.activeOrder.id, txt);
+  },
   sheet: v => openSheet(v),
   close: () => closeSheet()
 };
-
-window.addEventListener('online', async () => {
-  S.networkOnline = true;
-  const n = await flushOfflineSyncQueue();
-  if (n) toast(`Kembali online · ${n} catatan audit disinkronkan`);
-  if (S.authed) syncDriverPresence();
-  render();
-});
-
-window.addEventListener('offline', () => {
-  S.networkOnline = false;
-  toast('Mode Offline · Catatan audit disimpan lokal');
-  render();
-});
-
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') {
-    syncWakeLock();
-    if (S.authed) syncDriverPresence();
-  }
-});
-
-let touchStartY = 0;
-document.addEventListener('touchstart', e => {
-  const p = e.target.closest('#swipe-panel');
-  if (p) touchStartY = e.touches[0].clientY;
-}, { passive: true });
-document.addEventListener('touchend', e => {
-  const p = e.target.closest('#swipe-panel');
-  if (!p || !e.changedTouches.length) return;
-  const dy = e.changedTouches[0].clientY - touchStartY;
-  if (dy > 38 && !S.minimized) { S.minimized = true; render(); }
-  else if (dy < -38 && S.minimized) { S.minimized = false; render(); }
-}, { passive: true });
-
-document.addEventListener('change', e => {
-  const el = e.target.closest('[data-act]');
-  if (!el) return;
-  if (el.dataset.act === 'set-theme') { S.theme = el.value; render(); }
-  if (el.dataset.act === 'set-ringtone') { S.ringtone = el.value; playRingtonePreview(S.ringtone); }
-});
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;
   const f = ACTIONS[el.dataset.act];
-  if (f) f(el.dataset.v, el, e);
+  if (f) f(el.dataset.v);
 });
-
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
-  });
-}
-
-initOfflineQueueCounter();
-
-try {
-  const saved = localStorage.getItem('ojol_driver_session');
-  if (saved) {
-    const p = JSON.parse(saved);
-    if (p && p.name) {
-      S.authed = true;
-      S.name = p.name;
-      S.email = p.email || S.email;
-      S.plate = p.plate || S.plate;
-      S.authProvider = p.provider || S.authProvider;
-      syncWakeLock();
-      startDispatchListener();
-    }
-  }
-} catch (_) {}
 
 render();

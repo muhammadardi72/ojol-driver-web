@@ -27,17 +27,12 @@ const googleProvider = new GoogleAuthProvider();
 export async function firebaseEmailLogin(email, password) {
   return signInWithEmailAndPassword(auth, email, password);
 }
-
 export async function firebaseEmailRegister(email, password) {
   return createUserWithEmailAndPassword(auth, email, password);
 }
-
 export async function firebaseGoogleSignIn() {
   return signInWithPopup(auth, googleProvider);
 }
-
 export async function firebaseSignOut() {
-  try {
-    await signOut(auth);
-  } catch (_) {}
+  try { await signOut(auth); } catch (_) {}
 }
