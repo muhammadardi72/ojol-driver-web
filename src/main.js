@@ -1,7 +1,7 @@
 import './styles/app.css';
 import {
   S, SVC, DRV_COORDS, DEST_PRESETS, ORDERS_POOL,
-  fmt, pad2, nowT, slotIdx, generateUniqueCode, setDriverCoords
+  fmt, nowT, slotIdx, setDriverCoords
 } from './state/store.js';
 import {
   FIREBASE_CONFIG, firebaseEmailLogin, firebaseEmailRegister, firebaseGoogleSignIn, firebaseSignOut
@@ -11,6 +11,15 @@ import {
   isDarkEffective, initHomeLeaflet, initNavLeaflet, fitNavMap, updateNavDriverStep, getHomeMap, getNavMap
 } from './services/mapService.js';
 import { searchJabodetabekPlaces } from './services/placesService.js';
+import {
+  syncDriverPresence,
+  createCustomerOrder,
+  subscribeSearchingOrders,
+  claimOrderAtomic,
+  hydrateOrderForDriver,
+  updateOrderDispatchProgress,
+  subscribeCustomerOrderStatus
+} from './services/dispatchService.js';
 import { ic } from './views/icons.js';
 import { renderAuthView } from './views/authView.js';
 import { renderHomeView } from './views/homeView.js';
@@ -20,6 +29,7 @@ import { renderEarningsView } from './views/earningsView.js';
 import { renderWalletView } from './views/walletView.js';
 import { renderSettingsView } from './views/settingsView.js';
 import { renderCompletedView } from './views/completedView.js';
+import { renderCustomerView } from './views/customerView.js';
 import { SHEETS } from './views/sheets.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -27,6 +37,9 @@ let simRafId = null;
 let simLastTs = 0;
 let qrisTimer = null;
 let callTimer = null;
+let incomingTimer = null;
+let unsubDispatch = null;
+let unsubCustOrder = null;
 
 function applyTheme() {
   if (S.theme === 'auto') document.documentElement.removeAttribute('data-theme');
@@ -39,7 +52,7 @@ function toast(msg) {
   t.className = 'toast';
   t.textContent = msg;
   $('#toasts').appendChild(t);
-  setTimeout(() => t.remove(), 2400);
+  setTimeout(() => t.remove(), 2500);
 }
 
 function stopSim() {
@@ -49,6 +62,13 @@ function stopSim() {
     simRafId = null;
   }
   simLastTs = 0;
+}
+
+function clearIncomingCountdown() {
+  if (incomingTimer) {
+    clearInterval(incomingTimer);
+    incomingTimer = null;
+  }
 }
 
 function puckHtml() {
@@ -62,10 +82,87 @@ function openSheet(name) {
 }
 
 function closeSheet() {
+  if (S.sh && S.sh.name === 'incoming') {
+    clearIncomingCountdown();
+    S.incomingOrder = null;
+  }
   S.sh = null;
   $('#sheetwrap').hidden = true;
   if (qrisTimer) { clearInterval(qrisTimer); qrisTimer = null; }
   if (callTimer) { clearInterval(callTimer); callTimer = null; }
+}
+
+function startDispatchListener() {
+  if (unsubDispatch) {
+    unsubDispatch();
+    unsubDispatch = null;
+  }
+  if (!S.authed) return;
+  syncDriverPresence();
+  unsubDispatch = subscribeSearchingOrders(matchedOrder => {
+    if (S.incomingOrder || (S.order && S.order.status !== 'done')) return;
+    if (S.smartTools.sambarOtomatis) {
+      acceptIncomingOrder(matchedOrder);
+      return;
+    }
+    S.incomingOrder = matchedOrder;
+    S.incomingSec = 15;
+    playRingtonePreview(S.ringtone);
+    openSheet('incoming');
+    clearIncomingCountdown();
+    incomingTimer = setInterval(() => {
+      if (!S.incomingOrder || !S.sh || S.sh.name !== 'incoming') {
+        clearIncomingCountdown();
+        return;
+      }
+      S.incomingSec--;
+      if (S.incomingSec <= 0) {
+        clearIncomingCountdown();
+        S.incomingOrder = null;
+        closeSheet();
+        toast('Penawaran order dilewati otomatis');
+        return;
+      }
+      openSheet('incoming');
+    }, 1000);
+  });
+}
+
+async function acceptIncomingOrder(candidate = null) {
+  const target = candidate || S.incomingOrder;
+  if (!target) return;
+  clearIncomingCountdown();
+  S.incomingOrder = null;
+  closeSheet();
+
+  const res = await claimOrderAtomic(target.id);
+  if (!res.ok) {
+    toast(res.reason || 'Order sudah diambil driver lain');
+    return;
+  }
+
+  stopSim();
+  const hydrated = hydrateOrderForDriver(target);
+  S.order = hydrated;
+  S.chatMsgs = [{
+    from: 'them',
+    text: `Halo Kak ${S.name.split(' ')[0]}, titik lokasi sudah sesuai pin ya. Pembayaran ${hydrated.payFixed === 'cash' ? 'TUNAI' : 'QRIS'}.`,
+    time: nowT()
+  }];
+  S.minimized = false;
+  S.showAllPoints = false;
+  S.is3DNav = true;
+  S.offRoute = false;
+  S.simProgress = 0;
+  S.smoothBearing = 0;
+  S.appActiveForNext = true;
+  S.online = true;
+  S.pop = null;
+
+  await updateOrderDispatchProgress(hydrated.id, 'assigned');
+  playRingtonePreview(S.ringtone);
+  toast(`Order #${hydrated.id} (${hydrated.payFixed === 'cash' ? 'TUNAI' : 'QRIS'}) diterima!`);
+  go('navigasi');
 }
 
 function loginUser(profile) {
@@ -84,13 +181,13 @@ function loginUser(profile) {
       provider: S.authProvider
     }));
   } catch (_) {}
+  startDispatchListener();
   toast(`Selamat datang, ${S.name}!`);
   go('beranda');
 }
 
-function triggerIncomingOrder(forcedKey = null) {
+async function triggerSimulatedDispatchOrder(forcedKey = null) {
   if (!S.authed) S.authed = true;
-  stopSim();
   const enabled = Object.keys(S.svcOn).filter(k => S.svcOn[k]);
   let pool = ORDERS_POOL.filter(o => enabled.includes(o.svc));
   if (forcedKey) pool = ORDERS_POOL.filter(o => o.subType === forcedKey || o.svc === forcedKey);
@@ -100,47 +197,11 @@ function triggerIncomingOrder(forcedKey = null) {
   const raw = pool[S.simIdx % pool.length];
   S.simIdx++;
 
-  const tpl = JSON.parse(JSON.stringify(raw));
-  const d = new Date();
-  const id = 'OJ' + pad2(d.getHours()) + pad2(d.getMinutes()) + Math.floor(10 + Math.random() * 89);
-
-  if (tpl.isMulti && Array.isArray(tpl.waypoints)) {
-    const codeMap = {};
-    tpl.waypoints.forEach(wp => {
-      wp.items.forEach(it => {
-        if (!codeMap[it.id]) codeMap[it.id] = generateUniqueCode(it.prefix || 'OF');
-        it.code = codeMap[it.id];
-      });
-    });
+  if (!S.online) {
+    S.online = true;
+    await syncDriverPresence();
   }
-
-  S.order = {
-    ...tpl,
-    id,
-    driverPos: [...DRV_COORDS],
-    wpIdx: 0,
-    wpPhase: 'to_point',
-    status: 'to_pickup',
-    activePhotoItem: null
-  };
-  S.chatMsgs = [{
-    from: 'them',
-    text: `Halo Kak ${S.name.split(' ')[0]}, titik lokasi sudah sesuai pin ya. Pembayaran ${tpl.payFixed === 'cash' ? 'TUNAI' : 'QRIS'}.`,
-    time: nowT()
-  }];
-  S.minimized = false;
-  S.showAllPoints = false;
-  S.is3DNav = true;
-  S.offRoute = false;
-  S.simProgress = 0;
-  S.smoothBearing = 0;
-  S.appActiveForNext = true;
-  S.online = true;
-  S.pop = null;
-  closeSheet();
-  playRingtonePreview(S.ringtone);
-  toast(`Order (${tpl.payFixed === 'cash' ? 'TUNAI' : 'QRIS'}) masuk!`);
-  go('navigasi');
+  await createCustomerOrder(raw);
 }
 
 function getCurrentWaypoint() {
@@ -155,6 +216,7 @@ function pressSudahSampai() {
   stopSim();
   S.simProgress = 0;
   S.offRoute = false;
+  updateOrderDispatchProgress(o.id, 'arrived_pickup');
   if (o.isMulti) {
     o.wpPhase = 'arrived_photo';
     const wp = getCurrentWaypoint();
@@ -206,7 +268,10 @@ function confirmPickupOrDropWaypoint() {
     o.wpIdx++;
     o.wpPhase = 'to_point';
     const nextWp = getCurrentWaypoint();
-    if (nextWp.type === 'drop') nextWp.items.forEach(it => { it.photoTaken = false; });
+    if (nextWp.type === 'drop') {
+      nextWp.items.forEach(it => { it.photoTaken = false; });
+      updateOrderDispatchProgress(o.id, 'in_transit');
+    }
     toast(`Lanjut ke Titik ${nextWp.pointNum}`);
     render();
     fitNavMap(0, true, puckHtml(), w => toast(`${w.label}: ${w.senderName}`));
@@ -225,6 +290,7 @@ function completeOrderFinal() {
   } else if (o.dCoord) {
     setDriverCoords(o.dCoord);
   }
+  updateOrderDispatchProgress(o.id, 'completed');
   const finalNet = o.fare + o.bonus - o.fee;
   S.earn.tarif += o.fare;
   S.earn.bonus += o.bonus;
@@ -237,6 +303,7 @@ function completeOrderFinal() {
   else S.saldo -= o.fee;
   S.tx.unshift({ t: `Order ${o.kind} (${o.payFixed.toUpperCase()})`, d: `Hari ini, ${nowT()}`, a: finalNet, k: SVC[o.svc].ic });
   S.online = S.appActiveForNext;
+  syncDriverPresence();
   go('selesai');
 }
 
@@ -287,6 +354,7 @@ function locateRealGPS() {
     pos => {
       setDriverCoords([pos.coords.latitude, pos.coords.longitude]);
       S.gpsStreet = `GPS Aktif (${DRV_COORDS[0].toFixed(4)}, ${DRV_COORDS[1].toFixed(4)})`;
+      syncDriverPresence();
       if (hm) hm.flyTo(DRV_COORDS, 16, { animate: true, duration: .4 });
       render();
       toast('Lokasi GPS perangkat diperbarui');
@@ -302,6 +370,7 @@ function locateRealGPS() {
 const VIEWS = {
   beranda: renderHomeView,
   navigasi: renderNavView,
+  pelanggan: () => renderCustomerView(S.customerOrder),
   tujuan: renderDestinationView,
   pendapatan: renderEarningsView,
   dompet: renderWalletView,
@@ -376,15 +445,30 @@ const ACTIONS = {
   },
   logout: async () => {
     stopSim();
+    clearIncomingCountdown();
+    if (unsubDispatch) { unsubDispatch(); unsubDispatch = null; }
+    S.online = false;
+    await syncDriverPresence();
     await firebaseSignOut();
     S.authed = false;
     S.order = null;
+    S.incomingOrder = null;
     try { localStorage.removeItem('ojol_driver_session'); } catch (_) {}
     toast('Berhasil keluar akun');
     render();
   },
-  online: () => { S.online = !S.online; toast(S.online ? 'Status ON' : 'Status OFF'); render(); },
-  auto: () => { S.auto = !S.auto; toast(S.auto ? 'Auto Order ON' : 'Auto Order OFF'); render(); },
+  online: () => {
+    S.online = !S.online;
+    syncDriverPresence();
+    toast(S.online ? 'Status ON · Mendengarkan order Firestore' : 'Status OFF');
+    render();
+  },
+  auto: () => {
+    S.auto = !S.auto;
+    S.smartTools.sambarOtomatis = S.auto;
+    toast(S.auto ? 'Auto Order / Sambar Otomatis ON' : 'Auto Order OFF');
+    render();
+  },
   heat: () => { S.heat = !S.heat; render(); },
   'zoom-home-in': () => getHomeMap()?.zoomIn(0.5),
   'zoom-home-out': () => getHomeMap()?.zoomOut(0.5),
@@ -414,7 +498,14 @@ const ACTIONS = {
   'photo-item': v => { if (S.order) S.order.activePhotoItem = v; openSheet('camera'); },
   'capture-photo': () => takeItemPhoto(),
   'confirm-wp': () => confirmPickupOrDropWaypoint(),
-  'pax-boarded': () => { if (S.order) { S.order.status = 'to_drop'; render(); fitNavMap(0, true, puckHtml()); } },
+  'pax-boarded': () => {
+    if (S.order) {
+      S.order.status = 'to_drop';
+      updateOrderDispatchProgress(S.order.id, 'in_transit');
+      render();
+      fitNavMap(0, true, puckHtml());
+    }
+  },
   'pax-arrive-drop': () => completeOrderFinal(),
   'toggle-next-app': () => { S.appActiveForNext = !S.appActiveForNext; toast(S.appActiveForNext ? 'Tetap ON setelah order' : 'OFF otomatis setelah order selesai'); render(); },
   pop: v => { S.pop = S.pop === v ? null : v; render(); },
@@ -424,11 +515,34 @@ const ACTIONS = {
     const on = Object.keys(S.svcOn).filter(k => S.svcOn[k]);
     if (S.svcOn[v] && on.length === 1) { toast('Minimal 1 layanan aktif'); return; }
     S.svcOn[v] = !S.svcOn[v];
+    syncDriverPresence();
     render();
   },
-  'sim-order': () => triggerIncomingOrder(),
-  'sim-food-double': () => triggerIncomingOrder('food-double'),
-  'sim-instant-multi': () => triggerIncomingOrder('instant-multi'),
+  'accept-incoming': () => acceptIncomingOrder(),
+  'decline-incoming': () => {
+    clearIncomingCountdown();
+    S.incomingOrder = null;
+    closeSheet();
+    toast('Order dilewati');
+  },
+  'publish-customer-order': async v => {
+    const tpl = ORDERS_POOL[+v] || ORDERS_POOL[0];
+    if (!S.online) {
+      S.online = true;
+      await syncDriverPresence();
+    }
+    const created = await createCustomerOrder(tpl);
+    S.customerOrder = created;
+    if (unsubCustOrder) unsubCustOrder();
+    unsubCustOrder = subscribeCustomerOrderStatus(created.id, latest => {
+      S.customerOrder = latest;
+      if (S.screen === 'pelanggan') render();
+    });
+    toast(`Order #${created.id} dikirim ke antrean Firestore!`);
+    render();
+  },
+  'sim-food-double': () => triggerSimulatedDispatchOrder('food-double'),
+  'sim-instant-multi': () => triggerSimulatedDispatchOrder('instant-multi'),
   'search-jabodetabek': async () => {
     const q = $('#dest-query')?.value || '';
     S.destSearching = true;
@@ -464,15 +578,28 @@ const ACTIONS = {
     toast(`Top up ${fmt(S.topupAmt)} berhasil masuk!`);
     render();
   },
-  'set-radius': v => { S.radiusKm = +v; toast(S.radiusKm ? `Radius maksimal ${S.radiusKm} km` : 'Semua jarak aktif'); render(); },
+  'set-radius': v => {
+    S.radiusKm = +v;
+    syncDriverPresence();
+    toast(S.radiusKm ? `Radius maksimal ${S.radiusKm} km` : 'Semua jarak aktif');
+    render();
+  },
   'test-ringtone': () => { playRingtonePreview(S.ringtone); toast('Memutar pratinjau nada dering...'); },
-  'toggle-smart': (_v, el) => { const k = el.getAttribute('aria-label'); if (k && k in S.smartTools) { S.smartTools[k] = !S.smartTools[k]; render(); } },
+  'toggle-smart': (_v, el) => {
+    const k = el.getAttribute('aria-label');
+    if (k && k in S.smartTools) {
+      S.smartTools[k] = !S.smartTools[k];
+      if (k === 'sambarOtomatis') S.auto = S.smartTools[k];
+      render();
+    }
+  },
   'toggle-keep': () => { S.keepScreenOn = !S.keepScreenOn; render(); },
   'ext-map': () => toast('Membuka aplikasi peta eksternal...'),
   'pick-cancel-reason': v => { S.cancelReason = v; openSheet('cancel-confirm'); },
   'confirm-cancel-order': () => {
     stopSim();
     const r = S.cancelReason;
+    if (S.order) updateOrderDispatchProgress(S.order.id, 'cancelled', { cancelReason: r });
     S.order = null;
     closeSheet();
     toast(`Order dibatalkan: ${r}`);
@@ -548,6 +675,7 @@ try {
       S.email = p.email || S.email;
       S.plate = p.plate || S.plate;
       S.authProvider = p.provider || S.authProvider;
+      startDispatchListener();
     }
   }
 } catch (_) {}

@@ -7,6 +7,7 @@ import {
   signInWithPopup,
   signOut
 } from 'firebase/auth';
+import { getFirestore } from 'firebase/firestore';
 
 export const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyBbJ4J1_DPzIrV4oPleoLeb48R4PoWGqPg',
@@ -20,6 +21,7 @@ export const FIREBASE_CONFIG = {
 
 const app = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(app);
+export const db = getFirestore(app);
 const googleProvider = new GoogleAuthProvider();
 
 export async function firebaseEmailLogin(email, password) {

@@ -36,7 +36,7 @@ export function renderHomeView() {
 
     <div class="gps-pill glass-box">
       <span style="width:7px;height:7px;border-radius:50%;background:${S.online ? '#28CD41' : '#FF3B30'}"></span>
-      <span>${S.gpsStreet}</span>
+      <span>${S.gpsStreet} · ${S.dispatchConnected ? 'Firestore Live' : 'Radar Siaga'}</span>
     </div>
 
     <div class="left-bottom-icons">
@@ -77,7 +77,7 @@ export function renderHomeView() {
       <div class="trial-row">
         ${activeOrder
           ? `<button class="demo-trigger glass-box" data-act="go" data-v="navigasi">${ic('navi', 14)} Lanjut Order (${S.order.kind})</button>`
-          : `<button class="demo-trigger glass-box" data-act="sim-order">${ic('bolt', 14)} Terima Order Terdekat</button>`
+          : `<button class="demo-trigger glass-box" data-act="go" data-v="pelanggan">${ic('plus', 14)} Buat Order Pelanggan (Live)</button>`
         }
         <button class="demo-trigger alt glass-box" data-act="sim-food-double">${ic('food', 14)} Food QRIS</button>
         <button class="demo-trigger alt glass-box" data-act="sim-instant-multi">${ic('box', 14)} Instant Tunai</button>

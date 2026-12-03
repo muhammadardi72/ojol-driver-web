@@ -2,6 +2,35 @@ import { S, TIERS, fmt, pad2, getCurrentTier } from '../state/store.js';
 import { ic } from './icons.js';
 
 export const SHEETS = {
+  incoming() {
+    const inc = S.incomingOrder;
+    if (!inc) return '<h3>Tidak ada order masuk</h3>';
+    const isCash = inc.payFixed === 'cash';
+    const net = inc.fare + inc.bonus - inc.fee;
+    const firstLabel = inc.isMulti ? inc.waypoints[0].senderName : inc.f[0];
+    const firstAddr = inc.isMulti ? inc.waypoints[0].addr : inc.f[1];
+
+    return `
+      <div class="between-h">
+        <span class="chip blue">Order Baru Masuk · Firestore</span>
+        <span class="chip sun num">${S.incomingSec} detik</span>
+      </div>
+      <h3>${inc.kind}</h3>
+      <div class="hero-stop-card">
+        <b>Jemput: ${firstLabel}</b>
+        <div class="sm muted">${firstAddr}</div>
+        <div class="row" style="justify-content:space-between;margin-top:4px">
+          <span class="net-income-pill num">Bersih: ${fmt(net)}</span>
+          <span class="chip ${isCash ? 'sun' : 'blue'}">${isCash ? 'TUNAI (Cash)' : 'QRIS Non-Tunai'}</span>
+        </div>
+      </div>
+      <div class="row" style="gap:8px">
+        <button class="btn ghost" style="flex:1" data-act="decline-incoming">Lewati</button>
+        <button class="btn green" style="flex:2" data-act="accept-incoming">Terima Order</button>
+      </div>
+    `;
+  },
+
   camera() {
     const o = S.order;
     let title = 'Foto Bukti Pesanan';
@@ -138,6 +167,7 @@ export const SHEETS = {
 
   notif() {
     return `<h3>Notifikasi Mitra</h3>
+    <div class="hero-stop-card"><b>Firestore Real-Time Dispatch Aktif</b><div class="sm muted">Aplikasi otomatis mendengarkan order masuk berstatus searching dalam radius layanan aktifmu.</div></div>
     <div class="hero-stop-card"><b>Sistem Anti-Tabrakan Kode Aktif</b><div class="sm muted">Setiap order Food & Instant memiliki kode acak unik serta label TUNAI / QRIS yang jelas.</div></div>
     <div class="hero-stop-card"><b>Status Golongan: ${getCurrentTier().name}</b><div class="sm muted">${getCurrentTier().bonusText}</div></div>`;
   }

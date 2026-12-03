@@ -15,7 +15,7 @@ export function renderSettingsView() {
         <div class="grow">
           <div class="row" style="gap:6px"><b style="font-size:15px">${S.name}</b><span class="chip blue">${tier.name}</span></div>
           <div class="sm muted">${S.plate} · ★ ${rt(S.rating)} · ${S.email}</div>
-          <div class="sm muted">Login: ${S.authProvider}</div>
+          <div class="sm muted">Login: ${S.authProvider} · Dispatch: ${S.dispatchConnected ? 'Firestore Aktif' : 'Mode Siaga'}</div>
         </div>
       </div>
       <div class="rate-grid">
@@ -71,7 +71,7 @@ export function renderSettingsView() {
       <h2>Fitur Pintar Mitra (Orisinal)</h2>
       <div class="li">
         <span class="ico">${ic('bolt', 16)}</span>
-        <span class="t"><b>Sambar Otomatis</b><span>Ambil order sesuai radius & layanan secara instan</span></span>
+        <span class="t"><b>Sambar Otomatis</b><span>Ambil order Firestore sesuai radius & layanan secara instan</span></span>
         ${sw(S.smartTools.sambarOtomatis, 'toggle-smart', 'sambarOtomatis')}
       </div>
       <div class="li">
