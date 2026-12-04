@@ -1,4 +1,5 @@
 import { S, SVC, fmt, km1, computeEffectiveFee } from '../state/store.js';
+import { renderQrisSvg } from '../services/qrisService.js';
 import { isDarkEffective } from '../services/mapService.js';
 import { getGeofenceInfo } from '../services/gpsWakeLockService.js';
 import { getChainedOrders } from '../services/rerouteChainedService.js';
@@ -21,6 +22,26 @@ export function renderNavView() {
   const speedVal = S.simRunning
     ? Math.round(34 + Math.sin(S.simProgress * Math.PI) * 14)
     : (S.gpsSpeedKmh || 0);
+
+
+  const recipientQrisCardHtml = (o.payFixed === 'qris' && o.qrisPayer === 'recipient') ? `
+    <div class="hero-stop-card" style="border-color:var(--blue);border-width:1.5px;margin-top:8px">
+      <div class="between-h">
+        <b>QRIS Pembayaran Penerima Barang</b>
+        <span class="chip ${o.qrisPaid || S.recipientQrisPaid ? 'ok' : (S.recipientQrisUnlocked ? 'blue' : 'sun')}">
+          ${(o.qrisPaid || S.recipientQrisPaid) ? 'LUNAS' : (S.recipientQrisUnlocked ? 'AKTIF DI DRIVER' : 'MENUNGGU FOTO BARANG')}
+        </span>
+      </div>
+      ${S.recipientQrisUnlocked && S.recipientQrisPayload ? `
+        <div style="display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:8px">
+          <strong class="num" style="font-size:16px">${fmt(o.totalPayable || o.fare)}</strong>
+          ${renderQrisSvg(S.recipientQrisPayload, 168)}
+          <div style="font-size:9px;word-break:break-all;opacity:.75">${S.recipientQrisPayload}</div>
+          ${!(o.qrisPaid || S.recipientQrisPaid) ? `<button class="btn sm blue" data-act="confirm-recipient-qris">Konfirmasi Penerima Sudah Bayar QRIS</button>` : ''}
+        </div>
+      ` : `<div class="sm muted">Kode QRIS otomatis muncul di sini setelah Anda mengambil foto bukti barang.</div>`}
+    </div>
+  ` : '';
 
   const geofenceStripHtml = `
     <div class="geofence-strip ${gf.inside ? 'in-zone' : ''}" id="geofence-strip">
@@ -118,6 +139,7 @@ export function renderNavView() {
         </div>
 
         ${geofenceStripHtml}
+      ${recipientQrisCardHtml}
 
         ${S.showAllPoints ? `
           <div class="wp-timeline">
@@ -227,6 +249,7 @@ export function renderNavView() {
       </div>
 
       ${geofenceStripHtml}
+      ${recipientQrisCardHtml}
 
       <div class="hero-stop-card">
         <b style="font-size:13.5px">${isPickup ? o.f[0] : o.t[0]}</b>

@@ -65,7 +65,7 @@ export function buildDynamicQrisPayload({
   return rawWithoutCrc + checksum;
 }
 
-export function renderQrisSvg(payload, size = 212) {
+export function renderQrisSvg(payload, size = 196) {
   const N = 29;
   const grid = Array.from({ length: N }, () => Array(N).fill(null));
 
@@ -122,7 +122,7 @@ export function renderQrisSvg(payload, size = 212) {
   }
 
   const cell = size / (N + 2);
-  let rects = `<rect width="${size}" height="${size}" rx="14" fill="#FFFFFF"/>`;
+  let rects = `<rect width="${size}" height="${size}" rx="12" fill="#FFFFFF"/>`;
   for (let r = 0; r < N; r++) {
     for (let c = 0; c < N; c++) {
       if (grid[r][c] === 1) {

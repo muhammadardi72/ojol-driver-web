@@ -1,4 +1,5 @@
 import { S, TIERS, fmt, pad2, getCurrentTier, computeEffectiveFee } from '../state/store.js';
+import { renderQrisSvg } from '../services/qrisService.js';
 import { ic } from './icons.js';
 
 export const SHEETS = {
