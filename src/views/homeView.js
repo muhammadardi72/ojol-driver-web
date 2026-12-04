@@ -38,13 +38,13 @@ export function renderHomeView() {
 
     <div class="gps-pill glass-box">
       <span style="width:7px;height:7px;border-radius:50%;background:${S.online ? '#28CD41' : '#FF3B30'}"></span>
-      <span>${S.gpsStreet} · ${S.networkOnline ? (S.dispatchConnected ? 'Firestore Live (Menunggu App Customer)' : 'Radar Siaga Jabodetabek') : `Offline (${S.pendingSyncCount} antre)`}</span>
+      <span>${S.gpsStreet} · ${S.networkOnline ? (S.dispatchConnected ? 'Firestore Live' : 'Radar Siaga') : `Offline (${S.pendingSyncCount} antre)`}</span>
     </div>
 
     <div class="left-bottom-icons">
       <button class="ico-only glass-box ${S.online ? 'on' : ''}" data-act="online" title="ON/OFF">${ic('power', 17)}</button>
       <button class="ico-only glass-box ${S.auto ? 'sun' : ''}" data-act="auto" title="Auto Order">${ic('bolt', 17)}</button>
-      <button class="ico-only glass-box ${S.heat ? 'heat' : ''}" data-act="heat" title="Heatmap Jabodetabek">${ic('flame', 17)}</button>
+      <button class="ico-only glass-box ${S.heat ? 'heat' : ''}" data-act="heat" title="Heatmap">${ic('flame', 17)}</button>
     </div>
 
     <div class="right-zoom-stack">
@@ -75,19 +75,15 @@ export function renderHomeView() {
       </div>
     ` : ''}
 
-    ${(activeOrder || S.destination) ? `
-      <div class="thumb-dock">
-        <div class="trial-row">
-          ${activeOrder
-            ? `<button class="demo-trigger glass-box" data-act="go" data-v="navigasi">${ic('navi', 14)} Lanjut Order Aktif${chainedCount ? ` (+${chainedCount} Antrean)` : ''}</button>`
-            : ''
-          }
-          ${S.destination
-            ? `<button class="demo-trigger alt glass-box" data-act="open-dest-direction-popup">${ic('compass', 14)} Arah Tujuan Saya: ${S.destination.name}</button>`
-            : ''
-          }
-        </div>
+    <div class="thumb-dock">
+      <div class="trial-row">
+        ${activeOrder
+          ? `<button class="demo-trigger glass-box" data-act="go" data-v="navigasi">${ic('navi', 14)} Lanjut Order${chainedCount ? ` (+${chainedCount} Antrean)` : ''}</button>`
+          : `<button class="demo-trigger glass-box" data-act="go" data-v="pelanggan">${ic('plus', 14)} Buat Order Pelanggan (Live)</button>`
+        }
+        <button class="demo-trigger alt glass-box" data-act="sim-food-double">${ic('food', 14)} Food QRIS</button>
+        <button class="demo-trigger alt glass-box" data-act="sim-instant-multi">${ic('box', 14)} Instant Tunai</button>
       </div>
-    ` : ''}
+    </div>
   </div>`;
 }

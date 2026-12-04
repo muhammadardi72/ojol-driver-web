@@ -1,24 +1,28 @@
 <!doctype html>
 <html lang="id">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0A84FF" />
-  <title>OJOL Driver — Aplikasi Mitra Pengemudi</title>
   <link rel="manifest" href="./manifest.webmanifest" />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
+  <title>OJOL Mitra Driver · Jabodetabek</title>
+  <script>
+    window._AMapSecurityConfig = {
+      securityJsCode: '2941d23d7d90478e2bce2d3d1fa4f4b8'
+    };
+  </script>
 </head>
 <body>
-  <div id="app" class="web-shell">
-    <main class="screen" id="screen"></main>
-    <div class="nav-wrap" id="nav-wrap">
-      <nav class="nav" id="nav" aria-label="Menu utama"></nav>
+  <div id="app">
+    <div id="screen" class="screen"></div>
+    <nav id="nav-wrap" class="nav-wrap" hidden>
+      <div class="nav-bar" id="nav"></div>
+    </nav>
+    <div id="sheetwrap" class="sheetwrap" hidden>
+      <div class="sheet-bg" data-act="close"></div>
+      <div id="sheet" class="sheet"></div>
     </div>
-    <div class="sheetwrap" id="sheetwrap" hidden>
-      <div class="backdrop" data-act="close"></div>
-      <div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
-    </div>
-    <div class="toasts" id="toasts" aria-live="polite"></div>
+    <div id="toasts" class="toasts"></div>
   </div>
   <script type="module" src="/src/main.js"></script>
 </body>

@@ -177,11 +177,6 @@ export const ORDERS_POOL = [
 
 export const S = {
   authed: false,
-  authLoading: false,
-  uid: '',
-  walletId: '',
-  activeTopupSession: null,
-  destRouteInfo: null,
   authTab: 'login',
   authProvider: 'Firebase Auth',
   screen: 'beranda',
