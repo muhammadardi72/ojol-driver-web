@@ -1,7 +1,63 @@
-import { S, TIERS, fmt, pad2, getCurrentTier, computeEffectiveFee } from '../state/store.js';
+import { S, DRV_COORDS, TIERS, fmt, km1, pad2, getCurrentTier, computeEffectiveFee } from '../state/store.js';
+import { renderQrisSvg } from '../services/qrisService.js';
 import { ic } from './icons.js';
 
 export const SHEETS = {
+  'amap-config'() {
+    return `
+      <div class="between-h">
+        <h3>Pengaturan AMap (AutoNavi)</h3>
+        <span class="chip blue">Jabodetabek</span>
+      </div>
+      <div class="sm muted">Masukkan AMap JS API Key (dan Security Code jika memakai JS API v2.0).</div>
+      <div class="field" style="margin-top:8px">
+        <label>AMap API Key</label>
+        <input class="inp" id="amap-key-input" type="text" placeholder="Contoh: a1b2c3d4e5f6..." value="${S.amapKey || ''}">
+      </div>
+      <div class="field">
+        <label>Security JS Code (Opsional)</label>
+        <input class="inp" id="amap-sec-input" type="text" placeholder="Security code AMap (opsional)" value="${S.amapSecurityJsCode || ''}">
+      </div>
+      <div class="row" style="gap:8px">
+        <button class="btn" style="flex:2" data-act="save-amap-config">Simpan & Aktifkan AMap</button>
+        <button class="btn ghost" style="flex:1" data-act="close">Tutup</button>
+      </div>
+    `;
+  },
+
+  'dest-direction'() {
+    const dest = S.destination;
+    if (!dest) return '<h3>Mode Tujuan Saya Belum Aktif</h3>';
+    const info = S.destRouteInfo || { km: 5.4, min: 14, steps: ['Menghitung jalur tercepat menuju tujuan...'] };
+    return `
+      <div class="between-h">
+        <h3>Arah Tujuan Saya</h3>
+        <span class="chip blue">Rute Searah Aktif</span>
+      </div>
+      <div class="hero-stop-card">
+        <b style="font-size:14px">${dest.name}</b>
+        <div class="sm muted">${dest.addr}</div>
+        <div class="row" style="justify-content:space-between;margin-top:6px">
+          <span class="chip ok num">Jarak: ${km1(info.km)} km</span>
+          <span class="chip sun num">Estimasi: ±${info.min} mnt</span>
+        </div>
+      </div>
+      <div class="card" style="padding:10px 12px;max-height:190px;overflow-y:auto">
+        <div class="sm" style="margin-bottom:6px"><b>Panduan Arah Jalan:</b></div>
+        ${(info.steps || []).slice(0, 8).map((st, idx) => `
+          <div class="li" style="padding:6px 0">
+            <span class="chip ${idx === 0 ? 'blue' : ''}">${idx + 1}</span>
+            <span class="t"><b>${st}</b></span>
+          </div>
+        `).join('')}
+      </div>
+      <div class="row" style="gap:8px">
+        <button class="btn blue" style="flex:2" data-act="focus-dest-on-map">${ic('navi', 16)} Tampilkan Jalur di Peta</button>
+        <button class="btn danger" style="flex:1" data-act="clear-dest-close">Matikan</button>
+      </div>
+    `;
+  },
+
   incoming() {
     const inc = S.incomingOrder;
     if (!inc) return '<h3>Tidak ada order masuk</h3>';
@@ -130,16 +186,8 @@ export const SHEETS = {
           <b style="font-size:13px">QRIS OJOL MITRA</b>
           <span class="chip sun num">Batas ${mm}:${ss}</span>
         </div>
-        <svg width="160" height="160" viewBox="0 0 160 160" aria-label="Kode QRIS">
-          <rect width="160" height="160" fill="#fff"/>
-          <rect x="12" y="12" width="38" height="38" fill="none" stroke="#111" stroke-width="6"/>
-          <rect x="22" y="22" width="18" height="18" fill="#111"/>
-          <rect x="110" y="12" width="38" height="38" fill="none" stroke="#111" stroke-width="6"/>
-          <rect x="120" y="22" width="18" height="18" fill="#111"/>
-          <rect x="12" y="110" width="38" height="38" fill="none" stroke="#111" stroke-width="6"/>
-          <rect x="22" y="120" width="18" height="18" fill="#111"/>
-          <path d="M62 16h12v12H62zm24 0h12v24H86zM62 40h12v12H62zM16 62h24v12H16zm36 0h12v24H52zm24 12h24v12H76zm36-12h12v24h-12zm24 12h12v12h-12zM62 96h12v12H62zm24 12h12v24H86zm24-12h24v12h-24zm12 24h24v12h-24zM62 132h12v16H62z" fill="#111"/>
-        </svg>
+        ${S.activeTopupSession ? renderQrisSvg(S.activeTopupSession.qrisPayload, 184) : ''}
+        ${S.activeTopupSession ? `<div style="font-size:9.5px;word-break:break-all;color:#334155;background:#f1f5f9;padding:5px 7px;border-radius:8px;width:100%">${S.activeTopupSession.qrisPayload}</div>` : ''}
         <div style="font-weight:800;font-size:16px" class="num">${fmt(S.topupAmt)}</div>
         <div class="sm" style="color:#555">NMID: ID1026889044120 · a.n. OJOL Mitra Indonesia</div>
       </div>

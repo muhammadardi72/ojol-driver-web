@@ -1,5 +1,3 @@
-// EMVCo Merchant Presented Mode Dynamic QRIS Generator + Deterministic QR Matrix Renderer
-
 function crc16Ccitt(str) {
   let crc = 0xffff;
   for (let i = 0; i < str.length; i++) {

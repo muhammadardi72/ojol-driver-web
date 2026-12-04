@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ojol-driver-v5-shell';
+const CACHE_NAME = 'ojol-driver-v6-shell';
 const SHELL_ASSETS = ['./', './index.html', './manifest.webmanifest'];
 
 self.addEventListener('install', event => {

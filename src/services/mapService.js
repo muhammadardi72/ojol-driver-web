@@ -1,6 +1,7 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { DRV_COORDS, S } from '../state/store.js';
+import { loadAmapSdk } from './amapLoaderService.js';
 
 let homeMap = null;
 let navMap = null;
@@ -34,12 +35,58 @@ function buildFallbackRoadPath(waypointsLatLng, altDetour = false) {
   };
 }
 
+
+async function queryAmapDrivingSteps(waypointsLatLng) {
+  if (!S.amapKey) return null;
+  try {
+    const AMap = await loadAmapSdk(S.amapKey, S.amapSecurityJsCode);
+    if (!AMap || !AMap.Driving || waypointsLatLng.length < 2) return null;
+    return await new Promise(resolve => {
+      const driving = new AMap.Driving({ policy: AMap.DrivingPolicy.LEAST_TIME });
+      const origin = new AMap.LngLat(waypointsLatLng[0][1], waypointsLatLng[0][0]);
+      const dest = new AMap.LngLat(waypointsLatLng[waypointsLatLng.length - 1][1], waypointsLatLng[waypointsLatLng.length - 1][0]);
+      const opts = waypointsLatLng.length > 2
+        ? { waypoints: waypointsLatLng.slice(1, -1).map(p => new AMap.LngLat(p[1], p[0])) }
+        : {};
+      driving.search(origin, dest, opts, (status, result) => {
+        if (status === 'complete' && result?.routes?.length) {
+          const r = result.routes[0];
+          const coords = [];
+          const steps = [];
+          (r.steps || []).forEach(st => {
+            if (st.instruction) steps.push(st.instruction);
+            (st.path || []).forEach(pt => coords.push([pt.lat, pt.lng]));
+          });
+          if (coords.length > 1) {
+            resolve({
+              coords,
+              steps: steps.length ? steps : ['Ikuti rute AMap menuju titik tujuan'],
+              distanceMeters: r.distance || null,
+              durationSec: r.time || null
+            });
+            return;
+          }
+        }
+        resolve(null);
+      });
+    });
+  } catch (_) {
+    return null;
+  }
+}
+
 export async function fetchRoadPolyline(waypointsLatLng, altDetour = false) {
   if (!Array.isArray(waypointsLatLng) || waypointsLatLng.length < 2) {
     return { coords: waypointsLatLng || [], steps: ['Menuju titik tujuan'] };
   }
   const key = waypointsLatLng.map(p => `${p[0].toFixed(4)},${p[1].toFixed(4)}`).join(';') + (altDetour ? '|alt' : '');
   if (roadCache[key]) return roadCache[key];
+
+  const amapRes = await queryAmapDrivingSteps(waypointsLatLng);
+  if (amapRes) {
+    roadCache[key] = amapRes;
+    return amapRes;
+  }
 
   try {
     const qs = waypointsLatLng.map(p => `${p[1]},${p[0]}`).join(';');
@@ -193,6 +240,34 @@ function buildOrganicHeatmapSvg(variant = 'hot') {
   </svg>`;
 }
 
+const JABODETABEK_HEAT_HUBS = [
+  { c: [-6.1944, 106.8229], v: 'hot' },
+  { c: [-6.2263, 106.7997], v: 'hot' },
+  { c: [-6.2615, 106.8106], v: 'warm' },
+  { c: [-6.3069, 106.8398], v: 'hot' },
+  { c: [-6.3340, 106.8318], v: 'hot' },
+  { c: [-6.2146, 106.8451], v: 'warm' },
+  { c: [-6.1751, 106.8650], v: 'warm' },
+  { c: [-6.1783, 106.7905], v: 'hot' },
+  { c: [-6.3728, 106.8327], v: 'hot' },
+  { c: [-6.3915, 106.8226], v: 'hot' },
+  { c: [-6.4025, 106.7942], v: 'warm' },
+  { c: [-6.3742, 106.9018], v: 'warm' },
+  { c: [-6.4816, 106.8540], v: 'warm' },
+  { c: [-6.5642, 106.8485], v: 'mild' },
+  { c: [-6.5971, 106.8060], v: 'hot' },
+  { c: [-6.5950, 106.7890], v: 'warm' },
+  { c: [-6.1783, 106.6319], v: 'hot' },
+  { c: [-6.2421, 106.6285], v: 'warm' },
+  { c: [-6.3019, 106.6527], v: 'hot' },
+  { c: [-6.2886, 106.7179], v: 'hot' },
+  { c: [-6.3422, 106.7383], v: 'warm' },
+  { c: [-6.2261, 107.0011], v: 'hot' },
+  { c: [-6.2468, 107.0035], v: 'hot' },
+  { c: [-6.2610, 107.0585], v: 'warm' },
+  { c: [-6.2865, 107.1705], v: 'hot' }
+];
+
 export function initHomeLeaflet(puckHtml) {
   const el = document.querySelector('#leaflet-home');
   if (!el) return;
@@ -200,31 +275,81 @@ export function initHomeLeaflet(puckHtml) {
     try { homeMap.remove(); } catch (_) {}
     homeMap = null;
   }
-  const origin = S.destination ? S.destination.coord : DRV_COORDS;
-  homeMap = L.map(el, { center: origin, zoom: 15.25, zoomSnap: 0.25, zoomDelta: 0.5, zoomControl: false, attributionControl: false });
+  homeMap = L.map(el, { center: DRV_COORDS, zoom: 14.5, zoomSnap: 0.25, zoomDelta: 0.5, zoomControl: false, attributionControl: false });
   addCleanTileLayer(homeMap);
   homeLayerGroup = L.layerGroup().addTo(homeMap);
 
-  if (S.heat) {
-    [
-      { c: [-6.3322, 106.8278], v: 'hot' },
-      { c: [-6.3358, 106.8245], v: 'warm' },
-      { c: [-6.3398, 106.8322], v: 'hot' },
-      { c: [-6.3442, 106.8295], v: 'warm' },
-      { c: [-6.3645, 106.8314], v: 'mild' }
-    ].forEach(z => {
-      const blobIcon = L.divIcon({
-        className: 'heat-blob-icon',
-        html: buildOrganicHeatmapSvg(z.v),
-        iconSize: [260, 260],
-        iconAnchor: [130, 130]
+  const renderHomeOverlays = async () => {
+    if (!homeMap || !homeLayerGroup) return;
+    homeLayerGroup.clearLayers();
+
+    if (S.heat) {
+      const b = homeMap.getBounds().pad(0.35);
+      const visibleHubs = JABODETABEK_HEAT_HUBS.filter(z => b.contains(z.c));
+      const c = homeMap.getCenter();
+      const dynamicAmbient = [
+        { c: [c.lat + 0.0022, c.lng + 0.0018], v: 'hot' },
+        { c: [c.lat - 0.0025, c.lng - 0.0016], v: 'warm' }
+      ];
+      [...visibleHubs, ...dynamicAmbient].forEach(z => {
+        const blobIcon = L.divIcon({
+          className: 'heat-blob-icon',
+          html: buildOrganicHeatmapSvg(z.v),
+          iconSize: [260, 260],
+          iconAnchor: [130, 130]
+        });
+        L.marker(z.c, { icon: blobIcon, interactive: false }).addTo(homeLayerGroup);
       });
-      L.marker(z.c, { icon: blobIcon, interactive: false }).addTo(homeLayerGroup);
-    });
+    }
+
+    if (S.destination && Array.isArray(S.destination.coord)) {
+      const destPin = L.divIcon({
+        className: '',
+        html: `<div class="pin-3d" style="background:#0A84FF"><span>T</span></div>`,
+        iconSize: [30, 30],
+        iconAnchor: [15, 30]
+      });
+      L.marker(S.destination.coord, { icon: destPin }).addTo(homeLayerGroup);
+      const routed = await fetchRoadPolyline([DRV_COORDS, S.destination.coord], false);
+      if (homeLayerGroup && routed.coords?.length > 1) {
+        L.polyline(routed.coords, { color: '#FFFFFF', weight: 8, opacity: .9 }).addTo(homeLayerGroup);
+        L.polyline(routed.coords, { color: '#0A84FF', weight: 4.5, opacity: .95, dashArray: '8 8' }).addTo(homeLayerGroup);
+      }
+    }
+
+    const drvIcon = L.divIcon({ className: '', html: puckHtml, iconSize: [38, 38], iconAnchor: [19, 19] });
+    L.marker(DRV_COORDS, { icon: drvIcon }).addTo(homeLayerGroup);
+  };
+
+  renderHomeOverlays();
+  homeMap.on('moveend zoomend', () => {
+    renderHomeOverlays();
+  });
+
+  if (S.amapKey) {
+    loadAmapSdk(S.amapKey, S.amapSecurityJsCode).then(AMap => {
+      if (!AMap || !homeMap) return;
+      const amapHost = document.createElement('div');
+      amapHost.id = 'amap-home-canvas';
+      amapHost.style.cssText = 'position:absolute;inset:0;z-index:1;pointer-events:none;opacity:0.94';
+      const wrap = homeMap.getContainer();
+      if (wrap && !wrap.querySelector('#amap-home-canvas')) {
+        wrap.appendChild(amapHost);
+        const amapInst = new AMap.Map(amapHost, {
+          center: [DRV_COORDS[1], DRV_COORDS[0]],
+          zoom: 14.5,
+          mapStyle: isDarkEffective() ? 'amap://styles/dark' : 'amap://styles/normal',
+          viewMode: '3D'
+        });
+        homeMap.on('move', () => {
+          const c = homeMap.getCenter();
+          amapInst.setCenter([c.lng, c.lat]);
+          amapInst.setZoom(homeMap.getZoom());
+        });
+      }
+    }).catch(() => {});
   }
 
-  const drvIcon = L.divIcon({ className: '', html: puckHtml, iconSize: [38, 38], iconAnchor: [19, 19] });
-  L.marker(origin, { icon: drvIcon }).addTo(homeLayerGroup);
   setTimeout(() => { if (homeMap) homeMap.invalidateSize(); }, 50);
 }
 

@@ -60,7 +60,7 @@ export function renderNavView() {
 
     const payBannerHtml = isCashOrder
       ? `<div class="pay-banner cash"><span>TUNAI (Cash) · Tagih Langsung</span><span class="num">${fmt(collectTotal)}</span></div>`
-      : `<div class="pay-banner qris"><span>QRIS · Lunas di Aplikasi</span><span>Jangan Tagih Tunai</span></div>`;
+      : `<div class="pay-banner qris"><span>QRIS Non-Tunai · Lunas di App Customer</span><span>Tinggal Foto & Taruh</span></div>`;
 
     return `
     <div class="mapwrap ${isDarkEffective() ? 'is-dark' : ''}">
@@ -237,7 +237,7 @@ export function renderNavView() {
         </div>
         ${isCashSingle
           ? `<div class="pay-banner cash"><span>TUNAI · Tagih Langsung ke Penumpang</span><span class="num">${fmt(collectSingle)}</span></div>`
-          : `<div class="pay-banner qris"><span>QRIS · Lunas di Aplikasi</span><span>Jangan Tagih Tunai</span></div>`
+          : `<div class="pay-banner qris"><span>QRIS Non-Tunai · Lunas di App Customer</span><span>Tinggal Foto & Taruh</span></div>`
         }
       </div>
 
