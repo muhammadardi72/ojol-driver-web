@@ -189,7 +189,7 @@ export const S = {
   mapStyle: 'amap-normal',
   mapEngine: 'amap',
   amapKey: '148a84c7404cc5a450dfe3bf1755c52d',
-  amapSecurityJsCode: '2941d23d7d90478e2bce2d3d1fa4f4b8'
+  amapSecurityJsCode: '2941d23d7d90478e2bce2d3d1fa4f4b8',
   gpsStreet: 'Jl. Raya Lenteng Agung, Jagakarsa',
   gpsAccuracyM: 12,
   gpsLiveActive: false,
