@@ -1,5 +1,4 @@
 // EMVCo Merchant Presented Mode Dynamic QRIS Generator + Deterministic QR Matrix Renderer
-// Menghasilkan string QRIS valid berstandar Bank Indonesia (Tag 00..63 + CRC16-CCITT)
 
 function crc16Ccitt(str) {
   let crc = 0xffff;
@@ -34,34 +33,31 @@ export function buildDynamicQrisPayload({
     .slice(0, 20)
     .toUpperCase();
 
-  // Tag 26: Merchant Account Information (Domestik QRIS ID.CO.QRIS.WWW)
   const mai26 =
     tlv('00', 'ID.CO.QRIS.WWW') +
     tlv('01', '9360091431880291042') +
     tlv('02', 'ID2026077331029') +
     tlv('03', 'UMI');
 
-  // Tag 51: National Merchant ID (NMID)
   const mai51 =
     tlv('00', 'ID.CO.QRIS.WWW') +
     tlv('02', 'ID2026077331029') +
     tlv('03', 'UMI');
 
-  // Tag 62: Additional Data Field (Reference Label)
   const add62 = tlv('05', cleanRef);
 
   const rawWithoutCrc =
-    tlv('00', '01') + // Payload Format Indicator
-    tlv('01', '12') + // Point of Initiation: 12 = Dynamic QRIS
+    tlv('00', '01') +
+    tlv('01', '12') +
     tlv('26', mai26) +
     tlv('51', mai51) +
-    tlv('52', '4121') + // MCC: Taxicabs & Ride-hailing / Courier
-    tlv('53', '360') +  // Currency: IDR (360)
-    tlv('54', String(cleanAmount)) + // Dynamic Transaction Amount
-    tlv('58', 'ID') +   // Country Code: Indonesia
+    tlv('52', '4121') +
+    tlv('53', '360') +
+    tlv('54', String(cleanAmount)) +
+    tlv('58', 'ID') +
     tlv('59', merchantName.slice(0, 25).toUpperCase()) +
     tlv('60', merchantCity.slice(0, 15).toUpperCase()) +
-    tlv('61', '16424') + // Postal Code Depok
+    tlv('61', '16424') +
     tlv('62', add62) +
     '6304';
 
@@ -69,8 +65,7 @@ export function buildDynamicQrisPayload({
   return rawWithoutCrc + checksum;
 }
 
-// Render crisp high-contrast QR matrix SVG with authentic finder patterns, timing patterns, and payload hash bit-grid
-export function renderQrisSvg(payload, size = 216) {
+export function renderQrisSvg(payload, size = 212) {
   const N = 29;
   const grid = Array.from({ length: N }, () => Array(N).fill(null));
 
@@ -92,7 +87,6 @@ export function renderQrisSvg(payload, size = 216) {
   placeFinder(0, N - 7);
   placeFinder(N - 7, 0);
 
-  // Alignment pattern at (20, 20)
   for (let r = -2; r <= 2; r++) {
     for (let c = -2; c <= 2; c++) {
       const rr = 20 + r;
@@ -102,13 +96,11 @@ export function renderQrisSvg(payload, size = 216) {
     }
   }
 
-  // Timing patterns
   for (let i = 8; i < N - 8; i++) {
     if (grid[6][i] === null) grid[6][i] = i % 2 === 0 ? 1 : 0;
     if (grid[i][6] === null) grid[i][6] = i % 2 === 0 ? 1 : 0;
   }
 
-  // Deterministic bit stream derived from payload bytes + rolling FNV-1a mix
   let h1 = 0x811c9dc5;
   const bytes = [];
   for (let i = 0; i < payload.length; i++) {
@@ -124,7 +116,6 @@ export function renderQrisSvg(payload, size = 216) {
       if (grid[r][c] !== null) continue;
       const b = bytes[Math.floor(bitIdx / 8) % bytes.length];
       const bit = (b >> (bitIdx % 8)) & 1;
-      // Apply data mask (r + c) % 2 === 0
       grid[r][c] = ((r + c) % 2 === 0 ? bit ^ 1 : bit);
       bitIdx++;
     }
@@ -143,7 +134,6 @@ export function renderQrisSvg(payload, size = 216) {
     }
   }
 
-  // Center QRIS emblem badge
   const badgeW = cell * 7.2;
   const badgeH = cell * 3.2;
   const bx = (size - badgeW) / 2;

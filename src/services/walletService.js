@@ -22,7 +22,6 @@ export function getUnifiedWalletId(email, fallbackUid = 'guest-user') {
   return 'w_' + String(fallbackUid).replace(/[^a-z0-9]/gi, '_');
 }
 
-// SHA-256 PIN Hash using Web Crypto API (client-side cryptographic integrity)
 export async function hashWalletPin(pin) {
   const clean = String(pin || '123456').trim();
   try {
@@ -67,9 +66,7 @@ export function subscribeUnifiedWallet(walletId, onWalletChange) {
   if (!walletId) return () => {};
   try {
     return onSnapshot(doc(db, 'wallets', walletId), snap => {
-      if (snap.exists()) {
-        onWalletChange(snap.data());
-      }
+      if (snap.exists()) onWalletChange(snap.data());
     }, () => {});
   } catch (_) {
     return () => {};
@@ -86,24 +83,10 @@ export function subscribeWalletLedger(walletId, onLedgerChange) {
       limit(15)
     );
     return onSnapshot(q, snap => {
-      const rows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      onLedgerChange(rows);
+      onLedgerChange(snap.docs.map(d => ({ id: d.id, ...d.data() })));
     }, () => {});
   } catch (_) {
     return () => {};
-  }
-}
-
-export async function verifyWalletPin(walletId, inputPin) {
-  try {
-    const snap = await getDoc(doc(db, 'wallets', walletId));
-    if (!snap.exists()) return inputPin === '123456';
-    const savedHash = snap.data().pinHash;
-    if (!savedHash) return inputPin === '123456';
-    const candidateHash = await hashWalletPin(inputPin);
-    return candidateHash === savedHash;
-  } catch (_) {
-    return inputPin === '123456';
   }
 }
 
@@ -115,8 +98,7 @@ export async function updateWalletPin(walletId, newPin) {
   }, { merge: true });
 }
 
-// Create a Top-Up QRIS session in Firestore (`qrisPayments`)
-export async function createTopupQrisSession({ walletId, ownerName, amount, role = 'customer' }) {
+export async function createTopupQrisSession({ walletId, ownerName, amount, role = 'driver' }) {
   const txId = 'TOPUP-' + Date.now().toString(36).toUpperCase();
   const payload = buildDynamicQrisPayload({
     amount,
@@ -134,8 +116,7 @@ export async function createTopupQrisSession({ walletId, ownerName, amount, role
     amount: Number(amount),
     qrisPayload: payload,
     status: 'PENDING',
-    createdAt: Date.now(),
-    expiresAt: Date.now() + 10 * 60 * 1000
+    createdAt: Date.now()
   };
 
   try {
@@ -148,7 +129,6 @@ export async function createTopupQrisSession({ walletId, ownerName, amount, role
   return session;
 }
 
-// Atomic Firestore Transaction to credit Top-Up into Unified Wallet + immutable Ledger entry
 export async function confirmTopupQrisPaid(txId, fallbackSession = null) {
   const payRef = doc(db, 'qrisPayments', txId);
   let session = fallbackSession;
@@ -192,35 +172,6 @@ export async function confirmTopupQrisPaid(txId, fallbackSession = null) {
   return { ...session, status: 'PAID' };
 }
 
-// Atomic Debit from Unified Wallet (used when Customer pays Order QRIS via Unified OJOL Pay or settles fare)
-export async function atomicWalletDebit({ walletId, amount, txId, title }) {
-  const wRef = doc(db, 'wallets', walletId);
-  let newBalance = null;
-  await runTransaction(db, async tx => {
-    const wDoc = await tx.get(wRef);
-    const curr = wDoc.exists() ? Number(wDoc.data().balance || 0) : 0;
-    if (curr < amount) throw new Error('INSUFFICIENT_BALANCE');
-    newBalance = curr - amount;
-    tx.set(wRef, { balance: newBalance, updatedAt: Date.now() }, { merge: true });
-  });
-
-  try {
-    await addDoc(collection(db, 'walletLedger'), {
-      walletId,
-      txId,
-      direction: 'DEBIT',
-      category: 'ORDER_PAYMENT',
-      title,
-      amount: Number(amount),
-      createdAt: Date.now(),
-      serverTs: serverTimestamp()
-    });
-  } catch (_) {}
-
-  return newBalance;
-}
-
-// Atomic Credit to Driver Unified Wallet when Order QRIS is settled
 export async function atomicWalletCredit({ walletId, amount, txId, title }) {
   if (!walletId || amount <= 0) return;
   const wRef = doc(db, 'wallets', walletId);

@@ -1,12 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import {
-  getAuth,
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  GoogleAuthProvider,
-  signInWithPopup,
-  signOut
-} from 'firebase/auth';
+import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 
 export const FIREBASE_CONFIG = {
@@ -22,17 +15,3 @@ export const FIREBASE_CONFIG = {
 const app = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
-const googleProvider = new GoogleAuthProvider();
-
-export async function firebaseEmailLogin(email, password) {
-  return signInWithEmailAndPassword(auth, email, password);
-}
-export async function firebaseEmailRegister(email, password) {
-  return createUserWithEmailAndPassword(auth, email, password);
-}
-export async function firebaseGoogleSignIn() {
-  return signInWithPopup(auth, googleProvider);
-}
-export async function firebaseSignOut() {
-  try { await signOut(auth); } catch (_) {}
-}

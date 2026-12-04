@@ -1,12 +1,13 @@
 import './styles/app.css';
 import { D, fmt } from './state/store.js';
 import {
+  playDispatchTone,
   subscribeIncomingCustomerOrders,
   subscribeActiveDriverOrder,
   publishDriverGps,
   acceptCustomerOrder,
   markArrivedAtPickup,
-  confirmItemPhotoAndUnlockRecipientQris,
+  captureProofPhotoAndAdvance,
   confirmRecipientQrisPaidOnDriver,
   completeDriverOrder,
   sendDriverChatMessage,
@@ -21,21 +22,28 @@ import {
   createTopupQrisSession,
   confirmTopupQrisPaid
 } from './services/walletService.js';
+import { renderRadarMap, renderActiveRouteMap } from './services/routingService.js';
 import { ic } from './views/icons.js';
 import {
   renderDriverAuthView,
   renderRadarView,
   renderActiveDriverOrderView,
   renderDriverWalletView,
+  renderDriverAccountView,
   renderDriverSheets
 } from './views/driverViews.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 let unsubRadar = null;
-let unsubActiveOrder = null;
+let unsubActive = null;
 let unsubChat = null;
 let unsubWallet = null;
 let unsubLedger = null;
+let knownOrderIds = new Set();
+
+function applyTheme() {
+  document.documentElement.setAttribute('data-theme', D.theme);
+}
 
 function toast(msg) {
   const t = document.createElement('div');
@@ -82,7 +90,13 @@ async function initDriverEcosystem() {
 
   if (unsubRadar) unsubRadar();
   unsubRadar = subscribeIncomingCustomerOrders(orders => {
+    const hasNew = orders.some(o => !knownOrderIds.has(o.id));
+    knownOrderIds = new Set(orders.map(o => o.id));
     D.incomingOrders = orders;
+    if (hasNew && D.online) {
+      playDispatchTone(D.ringtone);
+      toast('Order baru masuk dari App Customer!');
+    }
     if (D.screen === 'radar') render();
   });
 
@@ -90,10 +104,10 @@ async function initDriverEcosystem() {
 }
 
 function attachActiveOrderSync(orderId) {
-  if (unsubActiveOrder) unsubActiveOrder();
+  if (unsubActive) unsubActive();
   if (unsubChat) unsubChat();
 
-  unsubActiveOrder = subscribeActiveDriverOrder(orderId, latest => {
+  unsubActive = subscribeActiveDriverOrder(orderId, latest => {
     D.activeOrder = latest;
     if (latest.dispatchStatus === 'cancelled') {
       toast('Pelanggan membatalkan order.');
@@ -110,22 +124,43 @@ function attachActiveOrderSync(orderId) {
 }
 
 function render() {
+  applyTheme();
   const sc = $('#screen');
   if (!D.authed) {
+    sc.className = 'screen';
     sc.innerHTML = renderDriverAuthView();
     $('#nav-wrap').hidden = true;
     return;
   }
 
   $('#nav-wrap').hidden = false;
-  if (D.screen === 'active') sc.innerHTML = renderActiveDriverOrderView();
-  else if (D.screen === 'wallet') sc.innerHTML = renderDriverWalletView();
-  else sc.innerHTML = renderRadarView();
+  if (D.screen === 'active') {
+    sc.className = 'screen';
+    sc.innerHTML = renderActiveDriverOrderView();
+    setTimeout(() => {
+      if (D.activeOrder) {
+        const stops = D.activeOrder.waypoints;
+        const target = stops && stops.length ? stops[Math.min(D.stopIndex, stops.length - 1)].coord : (D.activeOrder.dispatchStatus === 'in_transit' ? D.activeOrder.dCoord : D.activeOrder.pCoord);
+        renderActiveRouteMap(D.activeOrder, target);
+      }
+    }, 30);
+  } else if (D.screen === 'wallet') {
+    sc.className = 'screen';
+    sc.innerHTML = renderDriverWalletView();
+  } else if (D.screen === 'account') {
+    sc.className = 'screen';
+    sc.innerHTML = renderDriverAccountView();
+  } else {
+    sc.className = 'screen';
+    sc.innerHTML = renderRadarView();
+    setTimeout(() => renderRadarMap(), 30);
+  }
 
   const navs = [
-    ['radar', 'Radar Order', 'navi'],
+    ['radar', 'Radar', 'navi'],
     ['active', 'Order Aktif', 'box'],
-    ['wallet', 'Dompet', 'wallet']
+    ['wallet', 'Dompet', 'wallet'],
+    ['account', 'Mitra', 'user']
   ];
   $('#nav').innerHTML = navs.map(([k, n, i]) =>
     `<button class="${D.screen === k ? 'on' : ''}" data-act="go" data-v="${k}">${ic(i, 18)}${n}</button>`
@@ -140,13 +175,37 @@ const ACTIONS = {
     D.driverPlate = ($('#drv-plate')?.value || '').trim() || D.driverPlate;
     D.authed = true;
     await initDriverEcosystem();
-    toast('Driver online & terhubung ke App Customer!');
+    toast('Konsol Driver aktif & terhubung!');
     render();
   },
   'toggle-online': async () => {
     D.online = !D.online;
     await publishDriverGps(D.coord);
-    toast(D.online ? 'Radar Order Aktif' : 'Status Offline');
+    toast(D.online ? 'ON BID aktif' : 'OFFLINE');
+    render();
+  },
+  'toggle-theme': () => {
+    D.theme = D.theme === 'dark' ? 'light' : 'dark';
+    render();
+  },
+  'toggle-heading': () => {
+    D.headingUp = !D.headingUp;
+    toast(D.headingUp ? 'Heading-Up aktif' : 'North-Up aktif');
+    render();
+  },
+  'toggle-tujuan-saya': () => {
+    D.tujuanSayaActive = !D.tujuanSayaActive;
+    toast(D.tujuanSayaActive ? `Tujuan Saya aktif: ${D.tujuanSayaLabel}` : 'Tujuan Saya dimatikan');
+    render();
+  },
+  'set-dist-filter': v => {
+    D.maxDistanceKm = Number(v);
+    render();
+  },
+  'pick-ringtone': v => {
+    D.ringtone = v;
+    playDispatchTone(v);
+    toast('Nada panggilan dipilih');
     render();
   },
   'open-topup-sheet': () => {
@@ -185,53 +244,67 @@ const ACTIONS = {
     }
     await updateWalletPin(D.walletId, pin);
     closeSheet();
-    toast('PIN Dompet Terpadu diperbarui!');
+    toast('PIN SHA-256 tersimpan!');
   },
   'accept-order': async v => {
     const target = D.incomingOrders.find(x => x.id === v);
     if (!target) return;
     const accepted = await acceptCustomerOrder(target);
     D.activeOrder = accepted;
+    D.stopIndex = 0;
     attachActiveOrderSync(accepted.id);
     D.screen = 'active';
-    toast(`Order #${accepted.id} berhasil diambil!`);
+    toast(`Order #${accepted.id} diambil!`);
+    render();
+  },
+  'focus-stop': v => {
+    D.stopIndex = Number(v) || 0;
     render();
   },
   'drv-arrived': async () => {
     if (!D.activeOrder) return;
     await markArrivedAtPickup(D.activeOrder.id);
-    toast('Status tiba di titik jemput dikirim ke Customer!');
+    toast('Tiba di titik jemput');
   },
   'drv-photo-barang': async () => {
     if (!D.activeOrder) return;
-    D.activeOrder = await confirmItemPhotoAndUnlockRecipientQris(D.activeOrder);
+    D.activeOrder = await captureProofPhotoAndAdvance(D.activeOrder, `step-${D.stopIndex}`);
+    if (Array.isArray(D.activeOrder.waypoints) && D.stopIndex + 1 < D.activeOrder.waypoints.length) {
+      D.stopIndex++;
+    }
     toast(
-      D.activeOrder.qrisPayer === 'recipient'
-        ? 'Foto tersimpan! Kode QRIS penerima sekarang muncul.'
-        : 'Bukti foto tersimpan! Menuju lokasi tujuan.'
+      D.activeOrder.payFixed === 'qris' && D.activeOrder.qrisPayer === 'recipient'
+        ? 'Foto tersimpan! QRIS Penerima sekarang aktif.'
+        : 'Bukti foto tersimpan!'
     );
     render();
   },
   'drv-confirm-recipient-qris': async () => {
     if (!D.activeOrder) return;
     await confirmRecipientQrisPaidOnDriver(D.activeOrder);
-    toast('Pembayaran QRIS penerima terverifikasi lunas!');
+    toast('Pembayaran QRIS penerima terverifikasi!');
   },
   'drv-complete-order': async () => {
     if (!D.activeOrder) return;
-    const completed = D.activeOrder;
-    await completeDriverOrder(completed);
+    const done = D.activeOrder;
+    await completeDriverOrder(done);
     D.activeOrder = null;
+    D.stopIndex = 0;
     D.screen = 'radar';
-    toast('Order selesai! Penghasilan masuk ke Dompet Terpadu.');
+    toast('Order selesai! Saldo masuk ke Dompet Terpadu.');
     render();
   },
   'sim-move-gps': async () => {
-    D.coord = [D.coord[0] - 0.0012, D.coord[1] + 0.0009];
+    D.coord = [D.coord[0] - 0.0011, D.coord[1] + 0.0008];
     await publishDriverGps(D.coord);
-    toast('Koordinat GPS driver terkirim ke peta Customer!');
+    toast('GPS driver diperbarui');
+    render();
   },
   'open-chat': () => openSheet('chat'),
+  'send-drv-quick-chat': async v => {
+    if (!D.activeOrder) return;
+    await sendDriverChatMessage(D.activeOrder.id, v);
+  },
   'send-drv-chat': async () => {
     const txt = ($('#drv-chat-inp')?.value || '').trim();
     if (!txt || !D.activeOrder) return;
