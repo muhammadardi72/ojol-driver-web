@@ -24,7 +24,7 @@ function tlv(tag, value) {
 export function buildDynamicQrisPayload({
   amount,
   referenceId,
-  merchantName = 'OJOL PAY INDONESIA',
+  merchantName = 'OJOL PAY TOPUP',
   merchantCity = 'DEPOK'
 }) {
   const cleanAmount = Math.max(1000, Math.round(Number(amount) || 0));
@@ -65,7 +65,7 @@ export function buildDynamicQrisPayload({
   return rawWithoutCrc + checksum;
 }
 
-export function renderQrisSvg(payload, size = 196) {
+export function renderQrisSvg(payload, size = 192) {
   const N = 29;
   const grid = Array.from({ length: N }, () => Array(N).fill(null));
 

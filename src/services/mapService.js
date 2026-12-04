@@ -193,6 +193,39 @@ function buildOrganicHeatmapSvg(variant = 'hot') {
   </svg>`;
 }
 
+const JABODETABEK_HEAT_HUBS = [
+  // Jakarta Pusat, Selatan, Timur, Barat, Utara
+  { c: [-6.1944, 106.8229], v: 'hot' },  // Thamrin / Sudirman
+  { c: [-6.2263, 106.7997], v: 'hot' },  // Senayan / Blok M
+  { c: [-6.2615, 106.8106], v: 'warm' }, // Kemang / Antasari
+  { c: [-6.3069, 106.8398], v: 'hot' },  // Tanjung Barat / TB Simatupang
+  { c: [-6.3340, 106.8318], v: 'hot' },  // Lenteng Agung / Jagakarsa
+  { c: [-6.2146, 106.8451], v: 'warm' }, // Tebet / Manggarai
+  { c: [-6.1751, 106.8650], v: 'warm' }, // Cempaka Putih / Kelapa Gading
+  { c: [-6.1783, 106.7905], v: 'hot' },  // Grogol / Central Park
+  // Depok & Sawangan & Cibubur
+  { c: [-6.3728, 106.8327], v: 'hot' },  // Margonda / Margo City
+  { c: [-6.3915, 106.8226], v: 'hot' },  // Stasiun Depok Baru
+  { c: [-6.4025, 106.7942], v: 'warm' }, // Sawangan / Bojongsari
+  { c: [-6.3742, 106.9018], v: 'warm' }, // Cibubur Junction
+  // Bogor Kota, Cibinong & Sentul
+  { c: [-6.4816, 106.8540], v: 'warm' }, // Cibinong City Mall
+  { c: [-6.5642, 106.8485], v: 'mild' }, // Sentul City
+  { c: [-6.5971, 106.8060], v: 'hot' },  // Botani Square / Pajajaran Bogor
+  { c: [-6.5950, 106.7890], v: 'warm' }, // Stasiun Bogor
+  // Tangerang, BSD & Tangsel
+  { c: [-6.1783, 106.6319], v: 'hot' },  // Tangcity / Tangerang Kota
+  { c: [-6.2421, 106.6285], v: 'warm' }, // Summarecon Serpong
+  { c: [-6.3019, 106.6527], v: 'hot' },  // AEON BSD / Serpong
+  { c: [-6.2886, 106.7179], v: 'hot' },  // Bintaro Jaya Xchange
+  { c: [-6.3422, 106.7383], v: 'warm' }, // Pamulang / Ciputat
+  // Bekasi Kota, Tambun & Cikarang
+  { c: [-6.2261, 107.0011], v: 'hot' },  // Summarecon Mall Bekasi
+  { c: [-6.2468, 107.0035], v: 'hot' },  // Bekasi Timur
+  { c: [-6.2610, 107.0585], v: 'warm' }, // Tambun
+  { c: [-6.2865, 107.1705], v: 'hot' }   // Jababeka / Cikarang
+];
+
 export function initHomeLeaflet(puckHtml) {
   const el = document.querySelector('#leaflet-home');
   if (!el) return;
@@ -200,31 +233,57 @@ export function initHomeLeaflet(puckHtml) {
     try { homeMap.remove(); } catch (_) {}
     homeMap = null;
   }
-  const origin = S.destination ? S.destination.coord : DRV_COORDS;
-  homeMap = L.map(el, { center: origin, zoom: 15.25, zoomSnap: 0.25, zoomDelta: 0.5, zoomControl: false, attributionControl: false });
+  homeMap = L.map(el, { center: DRV_COORDS, zoom: 14.5, zoomSnap: 0.25, zoomDelta: 0.5, zoomControl: false, attributionControl: false });
   addCleanTileLayer(homeMap);
   homeLayerGroup = L.layerGroup().addTo(homeMap);
 
-  if (S.heat) {
-    [
-      { c: [-6.3322, 106.8278], v: 'hot' },
-      { c: [-6.3358, 106.8245], v: 'warm' },
-      { c: [-6.3398, 106.8322], v: 'hot' },
-      { c: [-6.3442, 106.8295], v: 'warm' },
-      { c: [-6.3645, 106.8314], v: 'mild' }
-    ].forEach(z => {
-      const blobIcon = L.divIcon({
-        className: 'heat-blob-icon',
-        html: buildOrganicHeatmapSvg(z.v),
-        iconSize: [260, 260],
-        iconAnchor: [130, 130]
-      });
-      L.marker(z.c, { icon: blobIcon, interactive: false }).addTo(homeLayerGroup);
-    });
-  }
+  const renderHomeOverlays = async () => {
+    if (!homeMap || !homeLayerGroup) return;
+    homeLayerGroup.clearLayers();
 
-  const drvIcon = L.divIcon({ className: '', html: puckHtml, iconSize: [38, 38], iconAnchor: [19, 19] });
-  L.marker(origin, { icon: drvIcon }).addTo(homeLayerGroup);
+    if (S.heat) {
+      const b = homeMap.getBounds().pad(0.35);
+      // Render all Jabodetabek hubs inside current view + local ambient ring around map center so any Jabodetabek area shows live demand
+      const visibleHubs = JABODETABEK_HEAT_HUBS.filter(z => b.contains(z.c));
+      const c = homeMap.getCenter();
+      const dynamicAmbient = [
+        { c: [c.lat + 0.0022, c.lng + 0.0018], v: 'hot' },
+        { c: [c.lat - 0.0025, c.lng - 0.0016], v: 'warm' }
+      ];
+      [...visibleHubs, ...dynamicAmbient].forEach(z => {
+        const blobIcon = L.divIcon({
+          className: 'heat-blob-icon',
+          html: buildOrganicHeatmapSvg(z.v),
+          iconSize: [260, 260],
+          iconAnchor: [130, 130]
+        });
+        L.marker(z.c, { icon: blobIcon, interactive: false }).addTo(homeLayerGroup);
+      });
+    }
+
+    if (S.destination && Array.isArray(S.destination.coord)) {
+      const destPin = L.divIcon({
+        className: '',
+        html: `<div class="pin-3d" style="background:#0A84FF"><span>T</span></div>`,
+        iconSize: [30, 30],
+        iconAnchor: [15, 30]
+      });
+      L.marker(S.destination.coord, { icon: destPin }).addTo(homeLayerGroup);
+      const routed = await fetchRoadPolyline([DRV_COORDS, S.destination.coord], false);
+      if (homeLayerGroup && routed.coords?.length > 1) {
+        L.polyline(routed.coords, { color: '#FFFFFF', weight: 8, opacity: .9 }).addTo(homeLayerGroup);
+        L.polyline(routed.coords, { color: '#0A84FF', weight: 4.5, opacity: .95, dashArray: '8 8' }).addTo(homeLayerGroup);
+      }
+    }
+
+    const drvIcon = L.divIcon({ className: '', html: puckHtml, iconSize: [38, 38], iconAnchor: [19, 19] });
+    L.marker(DRV_COORDS, { icon: drvIcon }).addTo(homeLayerGroup);
+  };
+
+  renderHomeOverlays();
+  homeMap.on('moveend zoomend', () => {
+    renderHomeOverlays();
+  });
   setTimeout(() => { if (homeMap) homeMap.invalidateSize(); }, 50);
 }
 

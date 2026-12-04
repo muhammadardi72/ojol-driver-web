@@ -15,24 +15,12 @@ import {
 import { db } from '../config/firebase.js';
 import { buildDynamicQrisPayload } from './qrisService.js';
 
-export function resolveUnifiedWalletId(email) {
+export function resolveUnifiedWalletId(email, uid = '') {
   if (email && email.includes('@')) {
     return 'w_' + email.trim().toLowerCase().replace(/[^a-z0-9]/g, '_');
   }
+  if (uid) return 'w_' + String(uid).replace(/[^a-z0-9]/gi, '_');
   return 'w_ojol_unified_default';
-}
-
-export async function hashPinSha256(pin) {
-  const clean = String(pin || '123456').trim();
-  try {
-    const enc = new TextEncoder().encode('OJOL_UNIFIED_2026_' + clean);
-    const buf = await crypto.subtle.digest('SHA-256', enc);
-    return Array.from(new Uint8Array(buf))
-      .map(b => b.toString(16).padStart(2, '0'))
-      .join('');
-  } catch (_) {
-    return 'pin_' + clean;
-  }
 }
 
 export async function ensureUnifiedWalletDoc({ walletId, ownerName, ownerEmail, initialBalance = 287500 }) {
@@ -41,13 +29,11 @@ export async function ensureUnifiedWalletDoc({ walletId, ownerName, ownerEmail, 
   try {
     const snap = await getDoc(ref);
     if (!snap.exists()) {
-      const pinHash = await hashPinSha256('123456');
       const payload = {
         walletId,
-        ownerName: ownerName || 'Pengguna OJOL',
+        ownerName: ownerName || 'Mitra OJOL',
         ownerEmail: ownerEmail || '',
         balance: initialBalance,
-        pinHash,
         status: 'ACTIVE',
         updatedAt: Date.now(),
         serverTs: serverTimestamp()
@@ -79,7 +65,7 @@ export function subscribeUnifiedLedger(walletId, cb) {
       collection(db, 'walletLedger'),
       where('walletId', '==', walletId),
       orderBy('createdAt', 'desc'),
-      limit(12)
+      limit(15)
     );
     return onSnapshot(q, snap => {
       cb(snap.docs.map(d => ({ id: d.id, ...d.data() })));
@@ -144,7 +130,7 @@ export async function confirmUnifiedTopupQris(txId, fallbackSession = null) {
       txId,
       direction: 'CREDIT',
       category: 'TOPUP_QRIS',
-      title: `Top Up QRIS (${session.sourceApp === 'driver' ? 'App Driver' : 'App Customer'})`,
+      title: `Top Up Saldo via QRIS (${session.sourceApp === 'driver' ? 'App Driver' : 'App Customer'})`,
       amount: Number(session.amount),
       createdAt: Date.now(),
       serverTs: serverTimestamp()

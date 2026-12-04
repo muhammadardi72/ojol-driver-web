@@ -177,6 +177,11 @@ export const ORDERS_POOL = [
 
 export const S = {
   authed: false,
+  authLoading: false,
+  uid: '',
+  walletId: '',
+  activeTopupSession: null,
+  destRouteInfo: null,
   authTab: 'login',
   authProvider: 'Firebase Auth',
   screen: 'beranda',
@@ -217,12 +222,6 @@ export const S = {
     searahPulang: false
   },
   unread: 2,
-  walletId: 'w_nadia_kusuma_gmail_com',
-  unifiedLedger: [],
-  activeTopupSession: null,
-  recipientQrisUnlocked: false,
-  recipientQrisPaid: false,
-  recipientQrisPayload: '',
   saldo: 287500,
   settlementCashToday: 96500,
   settlementQrisToday: 188500,

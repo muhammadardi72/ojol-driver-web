@@ -4,10 +4,29 @@ import {
   fmt, km1, nowT, slotIdx, setDriverCoords, computeEffectiveFee
 } from './state/store.js';
 import {
-  FIREBASE_CONFIG, firebaseEmailLogin, firebaseEmailRegister, firebaseGoogleSignIn, firebaseSignOut
+  FIREBASE_CONFIG,
+  firebaseEmailLogin,
+  firebaseEmailRegister,
+  firebaseGoogleSignIn,
+  firebaseCheckRedirectResult,
+  subscribeFirebaseAuth,
+  firebaseSignOut,
+  formatFirebaseAuthError
 } from './config/firebase.js';
 import { playRingtonePreview } from './services/audio.js';
-import { buildDynamicQrisPayload } from './services/qrisService.js';
+import L from 'leaflet';
+import {
+  isDarkEffective, initHomeLeaflet, initNavLeaflet, fitNavMap, updateNavDriverStep,
+  syncLiveDriverMarkerOnNav, getActiveLegCoords, getHomeMap, getNavMap, fetchRoadPolyline
+} from './services/mapService.js';
+import { searchJabodetabekPlaces } from './services/placesService.js';
+import {
+  syncDriverPresence,
+  subscribeSearchingOrders,
+  claimOrderAtomic,
+  hydrateOrderForDriver,
+  updateOrderDispatchProgress
+} from './services/dispatchService.js';
 import {
   resolveUnifiedWalletId,
   ensureUnifiedWalletDoc,
@@ -17,20 +36,6 @@ import {
   confirmUnifiedTopupQris,
   creditUnifiedWalletOnOrderComplete
 } from './services/unifiedWalletService.js';
-import {
-  isDarkEffective, initHomeLeaflet, initNavLeaflet, fitNavMap, updateNavDriverStep,
-  syncLiveDriverMarkerOnNav, getActiveLegCoords, getHomeMap, getNavMap
-} from './services/mapService.js';
-import { searchJabodetabekPlaces } from './services/placesService.js';
-import {
-  syncDriverPresence,
-  createCustomerOrder,
-  subscribeSearchingOrders,
-  claimOrderAtomic,
-  hydrateOrderForDriver,
-  updateOrderDispatchProgress,
-  subscribeCustomerOrderStatus
-} from './services/dispatchService.js';
 import {
   getGeofenceInfo,
   startLiveGPSWatch,
@@ -55,7 +60,6 @@ import { ic } from './views/icons.js';
 import { renderAuthView } from './views/authView.js';
 import { renderHomeView } from './views/homeView.js';
 import { renderNavView } from './views/navView.js';
-import { renderCustomerView } from './views/customerView.js';
 import { renderDestinationView } from './views/destinationView.js';
 import { renderEarningsView } from './views/earningsView.js';
 import { renderWalletView } from './views/walletView.js';
@@ -70,7 +74,6 @@ let qrisTimer = null;
 let callTimer = null;
 let incomingTimer = null;
 let unsubDispatch = null;
-let unsubCustOrder = null;
 
 function applyTheme() {
   if (S.theme === 'auto') document.documentElement.removeAttribute('data-theme');
@@ -166,16 +169,6 @@ function startDispatchListener() {
     unsubDispatch = null;
   }
   if (!S.authed) return;
-  S.walletId = resolveUnifiedWalletId(S.email);
-  ensureUnifiedWalletDoc({ walletId: S.walletId, ownerName: S.name, ownerEmail: S.email, initialBalance: S.saldo }).then(w => {
-    if (w && typeof w.balance === 'number') { S.saldo = w.balance; render(); }
-  });
-  subscribeUnifiedWallet(S.walletId, w => {
-    if (typeof w.balance === 'number') { S.saldo = w.balance; render(); }
-  });
-  subscribeUnifiedLedger(S.walletId, rows => {
-    S.unifiedLedger = rows;
-  });
   syncDriverPresence();
   startLiveGPSWatch({
     onPosition: coord => {
@@ -255,44 +248,57 @@ async function acceptIncomingOrder(candidate = null) {
   go('navigasi');
 }
 
-function loginUser(profile) {
+let unsubWalletSync = null;
+let unsubLedgerSync = null;
+
+function applyAuthenticatedUser(fbUser, extra = {}) {
+  const wasAuthed = S.authed;
   S.authed = true;
-  if (profile.name) S.name = profile.name;
-  if (profile.email) S.email = profile.email;
-  if (profile.plate) S.plate = profile.plate;
-  if (profile.phone) S.phone = profile.phone;
-  if (profile.provider) S.authProvider = profile.provider;
-  try {
-    localStorage.setItem('ojol_driver_session', JSON.stringify({
-      name: S.name,
-      email: S.email,
-      plate: S.plate,
-      phone: S.phone,
-      provider: S.authProvider
-    }));
-  } catch (_) {}
+  S.authLoading = false;
+  S.uid = fbUser.uid || '';
+  if (fbUser.email) S.email = fbUser.email;
+  if (extra.name) S.name = extra.name;
+  else if (fbUser.displayName) S.name = fbUser.displayName;
+  else if (fbUser.email && (!S.name || S.name === 'Budi Santoso')) S.name = fbUser.email.split('@')[0];
+  if (extra.plate) S.plate = extra.plate;
+  if (extra.phone) S.phone = extra.phone;
+  const isGoogle = fbUser.providerData?.some(p => p.providerId === 'google.com');
+  S.authProvider = isGoogle ? `Google Account (${FIREBASE_CONFIG.projectId})` : `Firebase Email (${FIREBASE_CONFIG.projectId})`;
+
+  S.walletId = resolveUnifiedWalletId(S.email, S.uid);
+  ensureUnifiedWalletDoc({
+    walletId: S.walletId,
+    ownerName: S.name,
+    ownerEmail: S.email,
+    initialBalance: S.saldo
+  }).then(w => {
+    if (w && typeof w.balance === 'number') {
+      S.saldo = w.balance;
+      render();
+    }
+  });
+
+  if (unsubWalletSync) unsubWalletSync();
+  unsubWalletSync = subscribeUnifiedWallet(S.walletId, w => {
+    if (typeof w.balance === 'number') {
+      S.saldo = w.balance;
+      render();
+    }
+  });
+
+  if (unsubLedgerSync) unsubLedgerSync();
+  unsubLedgerSync = subscribeUnifiedLedger(S.walletId, rows => {
+    S.unifiedLedger = rows;
+  });
+
   syncWakeLock();
   startDispatchListener();
-  toast(`Selamat datang, ${S.name}!`);
-  go('beranda');
-}
-
-async function triggerSimulatedDispatchOrder(forcedKey = null) {
-  if (!S.authed) S.authed = true;
-  const enabled = Object.keys(S.svcOn).filter(k => S.svcOn[k]);
-  let pool = ORDERS_POOL.filter(o => enabled.includes(o.svc));
-  if (forcedKey) pool = ORDERS_POOL.filter(o => o.subType === forcedKey || o.svc === forcedKey);
-  else if (!pool.length) pool = ORDERS_POOL;
-
-  pool = [...pool].sort((a, b) => (a.pk || 1) - (b.pk || 1));
-  const raw = pool[S.simIdx % pool.length];
-  S.simIdx++;
-
-  if (!S.online) {
-    S.online = true;
-    await syncDriverPresence();
+  if (!wasAuthed) {
+    toast(`Masuk sebagai ${S.name} (${S.email})`);
+    go('beranda');
+  } else {
+    render();
   }
-  await createCustomerOrder(raw);
 }
 
 function getCurrentWaypoint() {
@@ -343,27 +349,7 @@ function takeItemPhoto() {
         action: wp.type === 'pickup' ? 'PHOTO_PICKUP' : 'PHOTO_DELIVERY',
         note: `${wp.type === 'pickup' ? 'Ambil' : 'Serah'} · ${target.recipient}`
       });
-      if (o.payFixed === 'qris' && o.qrisPayer === 'recipient' && !S.recipientQrisUnlocked) {
-        const amt = Number(o.totalPayable || o.fare || 0);
-        const payload = o.qrisPayload || buildDynamicQrisPayload({
-          amount: amt,
-          referenceId: o.id,
-          merchantName: 'OJOL INSTANT QRIS',
-          merchantCity: 'DEPOK'
-        });
-        S.recipientQrisUnlocked = true;
-        S.recipientQrisPayload = payload;
-        o.recipientQrisUnlocked = true;
-        o.qrisPayload = payload;
-        updateOrderDispatchProgress(o.id, 'in_transit', {
-          itemPhotoTaken: true,
-          recipientQrisUnlocked: true,
-          qrisPayload: payload
-        });
-        toast(`Foto tersimpan! Kode QRIS Penerima (${fmt(amt)}) muncul di layar.`);
-      } else {
-        toast(`Foto & audit kode #${target.code} tersimpan!`);
-      }
+      toast(`Foto & audit kode #${target.code} tersimpan!`);
     }
     if (wp.items.every(it => it.photoTaken)) o.wpPhase = 'ready_to_confirm';
   }
@@ -427,33 +413,18 @@ function completeOrderFinal() {
   if (o.payFixed === 'qris') {
     S.saldo += finalNet;
     S.settlementQrisToday += finalNet;
+    creditUnifiedWalletOnOrderComplete({
+      walletId: S.walletId,
+      amount: finalNet,
+      txId: `${o.id}-NET`,
+      title: `Pendapatan Order #${o.id} (${o.kind})`
+    });
   } else {
     S.saldo -= effFee;
     S.settlementCashToday += (o.fare + effFee);
   }
   S.tx.unshift({ t: `Order ${o.kind} (${o.payFixed.toUpperCase()})`, d: `Hari ini, ${nowT()}`, a: finalNet, k: SVC[o.svc].ic });
-  if (o.payFixed === 'qris') {
-    creditUnifiedWalletOnOrderComplete({
-      walletId: S.walletId,
-      amount: finalNet,
-      txId: `${o.id}-NET`,
-      title: `Order ${o.kind} (QRIS)`
-    });
-  }
-  S.recipientQrisUnlocked = false;
-  S.recipientQrisPaid = false;
-  S.recipientQrisPayload = '';
   S.online = S.appActiveForNext;
-  S.walletId = resolveUnifiedWalletId(S.email);
-  ensureUnifiedWalletDoc({ walletId: S.walletId, ownerName: S.name, ownerEmail: S.email, initialBalance: S.saldo }).then(w => {
-    if (w && typeof w.balance === 'number') { S.saldo = w.balance; render(); }
-  });
-  subscribeUnifiedWallet(S.walletId, w => {
-    if (typeof w.balance === 'number') { S.saldo = w.balance; render(); }
-  });
-  subscribeUnifiedLedger(S.walletId, rows => {
-    S.unifiedLedger = rows;
-  });
   syncDriverPresence();
   go('selesai');
 }
@@ -508,17 +479,7 @@ function locateRealGPS() {
       S.gpsLiveActive = true;
       S.gpsAccuracyM = Math.round(pos.coords.accuracy || 10);
       S.gpsStreet = `GPS Live (±${S.gpsAccuracyM}m) · ${DRV_COORDS[0].toFixed(4)}, ${DRV_COORDS[1].toFixed(4)}`;
-      S.walletId = resolveUnifiedWalletId(S.email);
-  ensureUnifiedWalletDoc({ walletId: S.walletId, ownerName: S.name, ownerEmail: S.email, initialBalance: S.saldo }).then(w => {
-    if (w && typeof w.balance === 'number') { S.saldo = w.balance; render(); }
-  });
-  subscribeUnifiedWallet(S.walletId, w => {
-    if (typeof w.balance === 'number') { S.saldo = w.balance; render(); }
-  });
-  subscribeUnifiedLedger(S.walletId, rows => {
-    S.unifiedLedger = rows;
-  });
-  syncDriverPresence();
+      syncDriverPresence();
       if (hm) hm.flyTo(DRV_COORDS, 16, { animate: true, duration: .4 });
       render();
       toast('Lokasi GPS perangkat diperbarui');
@@ -534,7 +495,6 @@ function locateRealGPS() {
 const VIEWS = {
   beranda: renderHomeView,
   navigasi: renderNavView,
-  pelanggan: () => renderCustomerView(S.customerOrder),
   tujuan: renderDestinationView,
   pendapatan: renderEarningsView,
   dompet: renderWalletView,
@@ -586,26 +546,43 @@ const ACTIONS = {
   go: v => { closeSheet(); go(v); },
   'auth-tab': v => { S.authTab = v; render(); },
   'submit-auth': async () => {
-    const em = ($('#auth-email')?.value || '').trim() || 'driver@ojol.id';
-    const pw = ($('#auth-pass')?.value || '').trim() || '12345678';
-    const nm = ($('#auth-name')?.value || '').trim() || S.name;
-    const ph = ($('#auth-phone')?.value || '').trim() || S.phone;
-    const pl = ($('#auth-plate')?.value || '').trim() || S.plate;
+    const em = ($('#auth-email')?.value || '').trim();
+    const pw = ($('#auth-pass')?.value || '').trim();
+    const nm = ($('#auth-name')?.value || '').trim();
+    const ph = ($('#auth-phone')?.value || '').trim();
+    const pl = ($('#auth-plate')?.value || '').trim();
+    if (!em || !pw) {
+      toast('Masukkan email dan kata sandi terlebih dahulu.');
+      return;
+    }
+    S.authLoading = true;
+    render();
     try {
-      if (S.authTab === 'register') await firebaseEmailRegister(em, pw);
-      else await firebaseEmailLogin(em, pw);
-    } catch (_) {}
-    loginUser({ name: nm, email: em, phone: ph, plate: pl, provider: `Firebase Email (${FIREBASE_CONFIG.projectId})` });
+      const cred = S.authTab === 'register'
+        ? await firebaseEmailRegister(em, pw, nm)
+        : await firebaseEmailLogin(em, pw);
+      if (cred?.user) {
+        applyAuthenticatedUser(cred.user, { name: nm, phone: ph, plate: pl });
+      }
+    } catch (err) {
+      S.authLoading = false;
+      render();
+      toast(formatFirebaseAuthError(err));
+    }
   },
   'google-auth': async () => {
-    let name = S.name;
-    let email = S.email;
+    S.authLoading = true;
+    render();
     try {
       const cred = await firebaseGoogleSignIn();
-      if (cred?.user?.displayName) name = cred.user.displayName;
-      if (cred?.user?.email) email = cred.user.email;
-    } catch (_) {}
-    loginUser({ name, email, provider: `Google Sign-In (${FIREBASE_CONFIG.projectId})` });
+      if (cred?.user) {
+        applyAuthenticatedUser(cred.user);
+      }
+    } catch (err) {
+      S.authLoading = false;
+      render();
+      toast(formatFirebaseAuthError(err));
+    }
   },
   logout: async () => {
     stopSim();
@@ -626,17 +603,7 @@ const ACTIONS = {
   },
   online: () => {
     S.online = !S.online;
-    S.walletId = resolveUnifiedWalletId(S.email);
-  ensureUnifiedWalletDoc({ walletId: S.walletId, ownerName: S.name, ownerEmail: S.email, initialBalance: S.saldo }).then(w => {
-    if (w && typeof w.balance === 'number') { S.saldo = w.balance; render(); }
-  });
-  subscribeUnifiedWallet(S.walletId, w => {
-    if (typeof w.balance === 'number') { S.saldo = w.balance; render(); }
-  });
-  subscribeUnifiedLedger(S.walletId, rows => {
-    S.unifiedLedger = rows;
-  });
-  syncDriverPresence();
+    syncDriverPresence();
     toast(S.online ? 'Status ON · Mendengarkan order Firestore' : 'Status OFF');
     render();
   },
@@ -693,17 +660,7 @@ const ACTIONS = {
     const on = Object.keys(S.svcOn).filter(k => S.svcOn[k]);
     if (S.svcOn[v] && on.length === 1) { toast('Minimal 1 layanan aktif'); return; }
     S.svcOn[v] = !S.svcOn[v];
-    S.walletId = resolveUnifiedWalletId(S.email);
-  ensureUnifiedWalletDoc({ walletId: S.walletId, ownerName: S.name, ownerEmail: S.email, initialBalance: S.saldo }).then(w => {
-    if (w && typeof w.balance === 'number') { S.saldo = w.balance; render(); }
-  });
-  subscribeUnifiedWallet(S.walletId, w => {
-    if (typeof w.balance === 'number') { S.saldo = w.balance; render(); }
-  });
-  subscribeUnifiedLedger(S.walletId, rows => {
-    S.unifiedLedger = rows;
-  });
-  syncDriverPresence();
+    syncDriverPresence();
     render();
   },
   'accept-incoming': () => acceptIncomingOrder(),
@@ -713,24 +670,41 @@ const ACTIONS = {
     closeSheet();
     toast('Order dilewati');
   },
-  'publish-customer-order': async v => {
-    const tpl = ORDERS_POOL[+v] || ORDERS_POOL[0];
-    if (!S.online) {
-      S.online = true;
-      await syncDriverPresence();
+  'open-dest-direction-popup': async () => {
+    if (!S.destination) return;
+    S.destRouteInfo = { km: 0, min: 0, steps: ['Menghitung jalur menuju tujuan...'] };
+    openSheet('dest-direction');
+    const routed = await fetchRoadPolyline([DRV_COORDS, S.destination.coord], false);
+    const coords = routed.coords || [DRV_COORDS, S.destination.coord];
+    let distMeters = 0;
+    for (let i = 0; i < coords.length - 1; i++) {
+      const dLat = (coords[i + 1][0] - coords[i][0]) * 111320;
+      const dLon = (coords[i + 1][1] - coords[i][1]) * 111320 * Math.cos((coords[i][0] * Math.PI) / 180);
+      distMeters += Math.hypot(dLat, dLon);
     }
-    const created = await createCustomerOrder(tpl);
-    S.customerOrder = created;
-    if (unsubCustOrder) unsubCustOrder();
-    unsubCustOrder = subscribeCustomerOrderStatus(created.id, latest => {
-      S.customerOrder = latest;
-      if (S.screen === 'pelanggan') render();
-    });
-    toast(`Order #${created.id} dikirim ke antrean Firestore!`);
+    const km = Math.max(0.5, distMeters / 1000);
+    S.destRouteInfo = {
+      km,
+      min: Math.max(3, Math.round(km * 2.5)),
+      steps: routed.steps || ['Ikuti jalur utama menuju tujuan']
+    };
+    if (S.sh && S.sh.name === 'dest-direction') openSheet('dest-direction');
+  },
+  'focus-dest-on-map': () => {
+    closeSheet();
+    const hm = getHomeMap();
+    if (hm && S.destination) {
+      hm.fitBounds(L.latLngBounds([DRV_COORDS, S.destination.coord]), { padding: [70, 70], animate: true });
+      toast(`Menampilkan arah menuju ${S.destination.name}`);
+    }
+  },
+  'clear-dest-close': () => {
+    S.destination = null;
+    S.destRouteInfo = null;
+    closeSheet();
+    toast('Mode Tujuan Saya dimatikan');
     render();
   },
-  'sim-food-double': () => triggerSimulatedDispatchOrder('food-double'),
-  'sim-instant-multi': () => triggerSimulatedDispatchOrder('instant-multi'),
   'start-next-chained': () => {
     const next = shiftNextChainedOrder();
     if (!next) { S.order = null; go('beranda'); return; }
@@ -758,8 +732,15 @@ const ACTIONS = {
   'clear-dest': () => { S.destination = null; render(); },
   'set-period': v => { S.earnPeriod = v; render(); },
   'open-topup': () => { S.topupStep = 'select'; S.activeTopupSession = null; openSheet('topup'); },
-  'pick-topup': v => { S.topupAmt = +v; openSheet('topup'); },
-  'generate-qris': () => {
+  'pick-topup': v => { S.topupAmt = +v; S.activeTopupSession = null; openSheet('topup'); },
+  'generate-qris': async () => {
+    S.walletId = resolveUnifiedWalletId(S.email, S.uid);
+    S.activeTopupSession = await createUnifiedTopupQris({
+      walletId: S.walletId,
+      ownerName: S.name,
+      amount: S.topupAmt,
+      sourceApp: 'driver'
+    });
     S.topupStep = 'qr';
     S.qrisSeconds = 900;
     openSheet('topup');
@@ -770,27 +751,21 @@ const ACTIONS = {
       openSheet('topup');
     }, 1000);
   },
-  'back-topup-select': () => { if (qrisTimer) clearInterval(qrisTimer); S.topupStep = 'select'; openSheet('topup'); },
-  'confirm-topup-qris': () => {
+  'back-topup-select': () => { if (qrisTimer) clearInterval(qrisTimer); S.topupStep = 'select'; S.activeTopupSession = null; openSheet('topup'); },
+  'confirm-topup-qris': async () => {
+    if (qrisTimer) clearInterval(qrisTimer);
+    const sess = S.activeTopupSession;
+    await confirmUnifiedTopupQris(sess?.txId || 'TOPUP', sess);
     S.saldo += S.topupAmt;
-    S.tx.unshift({ t: 'Top Up Saldo via QRIS', d: `Hari ini, ${nowT()}`, a: S.topupAmt, k: 'wallet' });
+    S.activeTopupSession = null;
+    S.tx.unshift({ t: 'Top Up Saldo via QRIS (Terpadu)', d: `Hari ini, ${nowT()}`, a: S.topupAmt, k: 'wallet' });
     closeSheet();
-    toast(`Top up ${fmt(S.topupAmt)} berhasil masuk!`);
+    toast(`Top up ${fmt(S.topupAmt)} berhasil masuk ke Dompet Terpadu!`);
     render();
   },
   'set-radius': v => {
     S.radiusKm = +v;
-    S.walletId = resolveUnifiedWalletId(S.email);
-  ensureUnifiedWalletDoc({ walletId: S.walletId, ownerName: S.name, ownerEmail: S.email, initialBalance: S.saldo }).then(w => {
-    if (w && typeof w.balance === 'number') { S.saldo = w.balance; render(); }
-  });
-  subscribeUnifiedWallet(S.walletId, w => {
-    if (typeof w.balance === 'number') { S.saldo = w.balance; render(); }
-  });
-  subscribeUnifiedLedger(S.walletId, rows => {
-    S.unifiedLedger = rows;
-  });
-  syncDriverPresence();
+    syncDriverPresence();
     toast(S.radiusKm ? `Radius maksimal ${S.radiusKm} km` : 'Semua jarak aktif');
     render();
   },
@@ -909,20 +884,21 @@ if ('serviceWorker' in navigator) {
 
 initOfflineQueueCounter();
 
-try {
-  const saved = localStorage.getItem('ojol_driver_session');
-  if (saved) {
-    const p = JSON.parse(saved);
-    if (p && p.name) {
-      S.authed = true;
-      S.name = p.name;
-      S.email = p.email || S.email;
-      S.plate = p.plate || S.plate;
-      S.authProvider = p.provider || S.authProvider;
-      syncWakeLock();
-      startDispatchListener();
-    }
+firebaseCheckRedirectResult()
+  .then(cred => {
+    if (cred?.user) applyAuthenticatedUser(cred.user);
+  })
+  .catch(err => {
+    if (err) toast(formatFirebaseAuthError(err));
+  });
+
+subscribeFirebaseAuth(fbUser => {
+  if (fbUser) {
+    applyAuthenticatedUser(fbUser);
+  } else if (S.authed) {
+    S.authed = false;
+    render();
   }
-} catch (_) {}
+});
 
 render();
