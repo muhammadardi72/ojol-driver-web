@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ojol-driver-v11-all-patches-merged';
+const CACHE_NAME = 'ojol-driver-v13-auto-order-test';
 const SHELL_ASSETS = ['./', './index.html', './manifest.webmanifest'];
 
 self.addEventListener('install', event => {

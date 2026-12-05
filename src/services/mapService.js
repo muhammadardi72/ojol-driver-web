@@ -244,21 +244,23 @@ function createOfflineRoadFallbackLayer() {
 
 function addCleanTileLayer(map) {
   const dark = isDarkEffective();
-  const url = dark
-    ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-    : (S.mapStyle === 'esri-topo'
-      ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}'
-      : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png');
-  const isCarto = url.includes('cartocdn.com');
-  L.tileLayer(url, {
-    subdomains: isCarto ? 'abcd' : ['server', 'services'],
+  const isTopo = S.mapStyle === 'esri-topo';
+  const url = isTopo
+    ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}'
+    : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
+
+  const layer = L.tileLayer(url, {
     maxZoom: 19,
     detectRetina: true,
-    tileSize: isCarto ? 256 : 512,
-    zoomOffset: isCarto ? 0 : -1,
+    tileSize: 256,
     updateWhenIdle: false,
     keepBuffer: 4
   }).addTo(map);
+
+  const pane = layer.getContainer?.();
+  if (pane && dark) {
+    pane.style.filter = 'invert(0.92) hue-rotate(180deg) brightness(0.94) contrast(1.06)';
+  }
 }
 
 function calcBearing(a, b) {
@@ -363,6 +365,34 @@ const JABODETABEK_HEAT_HUBS = [
   { c: [-6.2865, 107.1705], v: 'hot' }
 ];
 
+const JABODETABEK_HEAT_HUBS = [
+  { c: [-6.1944, 106.8229], v: 'hot' },
+  { c: [-6.2263, 106.7997], v: 'hot' },
+  { c: [-6.2615, 106.8106], v: 'warm' },
+  { c: [-6.3069, 106.8398], v: 'hot' },
+  { c: [-6.3340, 106.8318], v: 'hot' },
+  { c: [-6.2146, 106.8451], v: 'warm' },
+  { c: [-6.1751, 106.8650], v: 'warm' },
+  { c: [-6.1783, 106.7905], v: 'hot' },
+  { c: [-6.3728, 106.8327], v: 'hot' },
+  { c: [-6.3915, 106.8226], v: 'hot' },
+  { c: [-6.4025, 106.7942], v: 'warm' },
+  { c: [-6.3742, 106.9018], v: 'warm' },
+  { c: [-6.4816, 106.8540], v: 'warm' },
+  { c: [-6.5642, 106.8485], v: 'mild' },
+  { c: [-6.5971, 106.8060], v: 'hot' },
+  { c: [-6.5950, 106.7890], v: 'warm' },
+  { c: [-6.1783, 106.6319], v: 'hot' },
+  { c: [-6.2421, 106.6285], v: 'warm' },
+  { c: [-6.3019, 106.6527], v: 'hot' },
+  { c: [-6.2886, 106.7179], v: 'hot' },
+  { c: [-6.3422, 106.7383], v: 'warm' },
+  { c: [-6.2261, 107.0011], v: 'hot' },
+  { c: [-6.2468, 107.0035], v: 'hot' },
+  { c: [-6.2610, 107.0585], v: 'warm' },
+  { c: [-6.2865, 107.1705], v: 'hot' }
+];
+
 export function initHomeLeaflet(puckHtml) {
   const el = document.querySelector('#leaflet-home');
   if (!el) return;
@@ -385,7 +415,6 @@ export function initHomeLeaflet(puckHtml) {
     if (!homeMap || !homeLayerGroup) return;
     homeLayerGroup.clearLayers();
 
-    // Geographically anchored heatmap zones (stay locked to real coordinates on zoom/pan)
     if (S.heat) {
       const b = homeMap.getBounds().pad(0.45);
       const zNow = homeMap.getZoom();
@@ -428,30 +457,6 @@ export function initHomeLeaflet(puckHtml) {
     renderHomeOverlays();
   });
 
-  if (S.amapKey) {
-    loadAmapSdk(S.amapKey, S.amapSecurityJsCode).then(AMap => {
-      if (!AMap || !homeMap) return;
-      const amapHost = document.createElement('div');
-      amapHost.id = 'amap-home-canvas';
-      amapHost.style.cssText = 'position:absolute;inset:0;z-index:1;pointer-events:none;opacity:0.94';
-      const wrap = homeMap.getContainer();
-      if (wrap && !wrap.querySelector('#amap-home-canvas')) {
-        wrap.appendChild(amapHost);
-        const amapInst = new AMap.Map(amapHost, {
-          center: [DRV_COORDS[1], DRV_COORDS[0]],
-          zoom: 15,
-          mapStyle: isDarkEffective() ? 'amap://styles/dark' : 'amap://styles/normal',
-          viewMode: '3D'
-        });
-        homeMap.on('move', () => {
-          const c = homeMap.getCenter();
-          amapInst.setCenter([c.lng, c.lat]);
-          amapInst.setZoom(homeMap.getZoom());
-        });
-      }
-    }).catch(() => {});
-  }
-
   setTimeout(() => { if (homeMap) homeMap.invalidateSize(); }, 50);
 }
 
@@ -461,13 +466,6 @@ export function initNavLeaflet(coords, stops, puckHtml, driverCoord = null) {
   if (navMap) {
     try { navMap.remove(); } catch (_) {}
     navMap = null;
-  }
-  if (S.amapKey) {
-    mountNavAmapEngine(el, coords, stops, driverCoord, puckHtml).then(ok => {
-      if (ok) return;
-      mountFallbackNavLeaflet(el, coords, stops, driverCoord, puckHtml);
-    });
-    return;
   }
   mountFallbackNavLeaflet(el, coords, stops, driverCoord, puckHtml);
 }

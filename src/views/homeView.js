@@ -66,24 +66,20 @@ export function renderHomeView() {
     ${S.pop === 'mapstyle' ? `
       <div class="popbg" data-act="popclose"></div>
       <div class="pop-panel glass-box">
-        <div class="between-h"><b>Sumber Peta Leaflet</b><span class="chip ok">Bebas Watermark</span></div>
+        <div class="between-h"><b>Gaya Peta</b><span class="chip ok">HD</span></div>
         <div class="chips" style="margin-top:8px">
-          <button class="pick ${S.mapStyle === 'esri-street' ? 'on' : ''}" data-act="set-mapstyle" data-v="esri-street">Esri World Street</button>
-          <button class="pick ${S.mapStyle === 'esri-topo' ? 'on' : ''}" data-act="set-mapstyle" data-v="esri-topo">Esri Topografi</button>
-          <button class="pick ${S.mapStyle === 'esri-dark' ? 'on' : ''}" data-act="set-mapstyle" data-v="esri-dark">Esri Dark Canvas</button>
+          <button class="pick ${S.mapStyle === 'esri-street' ? 'on' : ''}" data-act="set-mapstyle" data-v="esri-street">Jalan & Kota</button>
+          <button class="pick ${S.mapStyle === 'esri-topo' ? 'on' : ''}" data-act="set-mapstyle" data-v="esri-topo">Topografi</button>
         </div>
       </div>
     ` : ''}
 
-    <div class="thumb-dock">
-      <div class="trial-row">
-        ${activeOrder
-          ? `<button class="demo-trigger glass-box" data-act="go" data-v="navigasi">${ic('navi', 14)} Lanjut Order${chainedCount ? ` (+${chainedCount} Antrean)` : ''}</button>`
-          : `<button class="demo-trigger glass-box" data-act="go" data-v="pelanggan">${ic('plus', 14)} Buat Order Pelanggan (Live)</button>`
-        }
-        <button class="demo-trigger alt glass-box" data-act="sim-food-double">${ic('food', 14)} Food QRIS</button>
-        <button class="demo-trigger alt glass-box" data-act="sim-instant-multi">${ic('box', 14)} Instant Tunai</button>
+    ${activeOrder ? `
+      <div class="thumb-dock">
+        <div class="trial-row">
+          <button class="demo-trigger glass-box" data-act="go" data-v="navigasi">${ic('navi', 14)} Lanjut Order${chainedCount ? ` (+${chainedCount} Antrean)` : ''}</button>
+        </div>
       </div>
-    </div>
+    ` : ''}
   </div>`;
 }

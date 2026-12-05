@@ -3,49 +3,6 @@ import { renderQrisSvg, DANA_MERCHANT_PROFILE } from '../services/qrisService.js
 import { ic } from './icons.js';
 
 export const SHEETS = {
-  'customer-tester'() {
-    const activeCustOrders = (S.customerOrdersHistory || []).slice(0, 5);
-    return `
-      <div class="between-h">
-        <h3>Mode Uji App Customer</h3>
-        <span class="chip ok">Firestore Live</span>
-      </div>
-      <div class="sm muted">Simulasikan order asli dari sisi <b>App Customer</b> ke antrean Firestore yang sama. Saldo <b>OJOL Payment</b> terikat pada akun <b>${S.email || 'Mitra'}</b>.</div>
-
-      <div class="card" style="margin-top:8px;padding:10px 12px">
-        <div class="between-h">
-          <span class="sm"><b>Saldo OJOL Payment (Akun Aktif)</b></span>
-          <b class="num" style="color:var(--brand)">${fmt(S.saldo)}</b>
-        </div>
-        <div class="sm muted" style="margin-top:2px">Wallet ID: <code>${S.walletId || 'w_ojol_unified_default'}</code></div>
-      </div>
-
-      <div class="field">
-        <label>Pilih Skenario Order Pelanggan (Jabodetabek)</label>
-        <div class="chips">
-          <button class="pick" data-act="customer-create-order" data-idx="0">OJOL Bike · QRIS (Margonda)</button>
-          <button class="pick" data-act="customer-create-order" data-idx="1">OJOL Food · QRIS (Tole Iskandar)</button>
-          <button class="pick" data-act="customer-create-order" data-idx="2">OJOL Send · Tunai (Lenteng Agung)</button>
-          <button class="pick" data-act="customer-create-order" data-idx="3">OJOL Car · OJOL Payment</button>
-        </div>
-      </div>
-
-      ${activeCustOrders.length ? `
-        <div class="card" style="padding:10px 12px;max-height:150px;overflow-y:auto">
-          <div class="sm" style="margin-bottom:6px"><b>Riwayat Kiriman App Customer:</b></div>
-          ${activeCustOrders.map(co => `
-            <div class="li" style="padding:5px 0">
-              <span class="chip blue">${co.id}</span>
-              <span class="t"><b>${co.kind}</b> · ${co.payLabel || co.payFixed}</span>
-              <span class="chip ok num">${fmt(co.fare)}</span>
-            </div>
-          `).join('')}
-        </div>
-      ` : ''}
-
-      <button class="btn ghost" data-act="close">Tutup</button>
-    `;
-  },
 
   'amap-config'() {
     return `

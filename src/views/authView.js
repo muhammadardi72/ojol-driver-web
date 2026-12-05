@@ -12,7 +12,14 @@ export function renderAuthView() {
     </div>
 
     <div class="card">
-      <div class="auth-tabs">
+      <button class="btn google" data-act="google-auth" style="margin-bottom:10px">
+        ${googleSvg()}
+        <span>${S.authTab === 'login' ? 'Masuk dengan Google' : 'Daftar dengan Google'}</span>
+      </button>
+
+      <div class="divider">atau pakai email & kata sandi</div>
+
+      <div class="auth-tabs" style="margin-top:8px">
         <button class="auth-tab ${S.authTab === 'login' ? 'on' : ''}" data-act="auth-tab" data-v="login">Masuk (Login)</button>
         <button class="auth-tab ${S.authTab === 'register' ? 'on' : ''}" data-act="auth-tab" data-v="register">Daftar Mitra Baru</button>
       </div>
@@ -30,13 +37,6 @@ export function renderAuthView() {
 
         <button class="btn" data-act="submit-auth">
           ${S.authTab === 'login' ? 'Masuk ke Akun Mitra' : 'Daftar & Mulai Narik'}
-        </button>
-
-        <div class="divider">atau lanjutkan dengan</div>
-
-        <button class="btn google" data-act="google-auth">
-          ${googleSvg()}
-          <span>${S.authTab === 'login' ? 'Masuk dengan Google' : 'Daftar dengan Google'}</span>
         </button>
       </div>
     </div>

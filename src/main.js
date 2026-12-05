@@ -653,11 +653,23 @@ const ACTIONS = {
     toast(S.online ? 'Status ON · Mendengarkan order Firestore' : 'Status OFF');
     render();
   },
-  auto: () => {
+  auto: async () => {
     S.auto = !S.auto;
     S.smartTools.sambarOtomatis = S.auto;
-    toast(S.auto ? 'Auto Order / Sambar Otomatis ON' : 'Auto Order OFF');
-    render();
+    if (S.auto) {
+      if (!S.online) {
+        S.online = true;
+        await syncDriverPresence();
+      }
+      toast('Auto Order ON · Mencari & menyambungkan order masuk...');
+      render();
+      setTimeout(() => {
+        if (S.auto) triggerSimulatedDispatchOrder();
+      }, 650);
+    } else {
+      toast('Auto Order OFF');
+      render();
+    }
   },
   heat: () => { S.heat = !S.heat; render(); },
   'zoom-home-in': () => getHomeMap()?.zoomIn(0.5),
@@ -934,7 +946,7 @@ if ('serviceWorker' in navigator) {
 initOfflineQueueCounter();
 
 try {
-  const saved = localStorage.getItem('ojol_driver_session');
+  const saved = null; // Selalu tampilkan layar login saat aplikasi dibuka
   if (saved) {
     const p = JSON.parse(saved);
     if (p && p.name) {
