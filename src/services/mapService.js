@@ -35,7 +35,6 @@ function buildFallbackRoadPath(waypointsLatLng, altDetour = false) {
   };
 }
 
-
 async function queryAmapDrivingSteps(waypointsLatLng) {
   if (!S.amapKey) return null;
   try {
@@ -336,34 +335,6 @@ function buildOrganicHeatmapSvg(variant = 'hot') {
     <ellipse cx="146" cy="118" rx="74" ry="52" transform="rotate(-24 146 118)" fill="url(#${uid})"/>
   </svg>`;
 }
-
-const JABODETABEK_HEAT_HUBS = [
-  { c: [-6.1944, 106.8229], v: 'hot' },
-  { c: [-6.2263, 106.7997], v: 'hot' },
-  { c: [-6.2615, 106.8106], v: 'warm' },
-  { c: [-6.3069, 106.8398], v: 'hot' },
-  { c: [-6.3340, 106.8318], v: 'hot' },
-  { c: [-6.2146, 106.8451], v: 'warm' },
-  { c: [-6.1751, 106.8650], v: 'warm' },
-  { c: [-6.1783, 106.7905], v: 'hot' },
-  { c: [-6.3728, 106.8327], v: 'hot' },
-  { c: [-6.3915, 106.8226], v: 'hot' },
-  { c: [-6.4025, 106.7942], v: 'warm' },
-  { c: [-6.3742, 106.9018], v: 'warm' },
-  { c: [-6.4816, 106.8540], v: 'warm' },
-  { c: [-6.5642, 106.8485], v: 'mild' },
-  { c: [-6.5971, 106.8060], v: 'hot' },
-  { c: [-6.5950, 106.7890], v: 'warm' },
-  { c: [-6.1783, 106.6319], v: 'hot' },
-  { c: [-6.2421, 106.6285], v: 'warm' },
-  { c: [-6.3019, 106.6527], v: 'hot' },
-  { c: [-6.2886, 106.7179], v: 'hot' },
-  { c: [-6.3422, 106.7383], v: 'warm' },
-  { c: [-6.2261, 107.0011], v: 'hot' },
-  { c: [-6.2468, 107.0035], v: 'hot' },
-  { c: [-6.2610, 107.0585], v: 'warm' },
-  { c: [-6.2865, 107.1705], v: 'hot' }
-];
 
 const JABODETABEK_HEAT_HUBS = [
   { c: [-6.1944, 106.8229], v: 'hot' },
