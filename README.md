@@ -15,3 +15,14 @@ npm install
 npm run dev
 npm run build
 ```
+
+
+## Konfigurasi DANA Open API (QRIS MPM Generate)
+Backend serverless sudah tersedia di `/api/dana-qris.js` (`POST /v1.0/qr/qr-mpm-generate.htm`) dan `/api/dana-webhook.js`.
+Tambahkan variabel berikut di **Vercel → Project Settings → Environment Variables** saat kredensial DANA sudah aktif:
+- `DANA_BASE_URL` = `https://api-sandbox.saas.dana.id` (atau URL produksi DANA)
+- `DANA_PARTNER_ID` = Partner ID dari portal DANA
+- `DANA_MERCHANT_ID` = Merchant ID dari portal DANA
+- `DANA_CHANNEL_ID` = `95221`
+- `DANA_ORIGIN` = domain Vercel aplikasi Anda
+- `DANA_PRIVATE_KEY` = Private Key PEM (`-----BEGIN PRIVATE KEY-----...`) untuk penandatanganan `X-SIGNATURE`

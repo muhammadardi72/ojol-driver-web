@@ -169,3 +169,18 @@ export function renderQrisSvg(payload, size = 196) {
 
   return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="QRIS Dinamis Buatan Aplikasi">${rects}</svg>`;
 }
+
+
+export async function requestDanaSnapDynamicQris({ amount, partnerReferenceNo, walletId }) {
+  try {
+    const resp = await fetch('/api/dana-qris', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount, partnerReferenceNo, walletId })
+    });
+    if (!resp.ok) return null;
+    return await resp.json();
+  } catch (_) {
+    return null;
+  }
+}

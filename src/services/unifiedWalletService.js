@@ -13,7 +13,7 @@ import {
   serverTimestamp
 } from 'firebase/firestore';
 import { db } from '../config/firebase.js';
-import { buildDynamicQrisPayload, verifyEmvcoCrc, APP_QRIS_CONFIG } from './qrisService.js';
+import { buildDynamicQrisPayload, verifyEmvcoCrc, APP_QRIS_CONFIG, requestDanaSnapDynamicQris } from './qrisService.js';
 
 /**
  * Dompet Terpadu ("OJOL Payment") disimpan di satu database Firestore terpusat (`ojol-driver-7a33a`),
@@ -93,20 +93,28 @@ export async function createUnifiedTopupQris({
   nmid = APP_QRIS_CONFIG.nmid
 }) {
   const txId = 'DANAQR-' + Date.now().toString(36).toUpperCase();
-  const payload = buildDynamicQrisPayload({
+  const danaSnap = await requestDanaSnapDynamicQris({
     amount,
-    referenceId: txId,
-    merchantName,
-    merchantCity,
-    nmid
+    partnerReferenceNo: txId,
+    walletId
   });
+  const payload = (danaSnap && danaSnap.qrContent)
+    ? danaSnap.qrContent
+    : buildDynamicQrisPayload({
+        amount,
+        referenceId: txId,
+        merchantName,
+        merchantCity,
+        nmid
+      });
 
   const session = {
     txId,
     walletId,
     ownerName,
     ownerEmail,
-    channel: 'APP_OPEN_QRIS_DYNAMIC',
+    channel: (danaSnap && danaSnap.mode === 'DANA_SNAP_LIVE') ? 'DANA_SNAP_QRIS_MPM' : 'APP_OPEN_QRIS_DYNAMIC',
+    danaApiMode: danaSnap?.mode || 'LOCAL_FALLBACK',
     nmid,
     merchantName,
     merchantCity,

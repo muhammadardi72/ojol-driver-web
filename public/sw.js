@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ojol-driver-v13-auto-order-test';
+const CACHE_NAME = 'ojol-driver-v14-dana-snap-api';
 const SHELL_ASSETS = ['./', './index.html', './manifest.webmanifest'];
 
 self.addEventListener('install', event => {
