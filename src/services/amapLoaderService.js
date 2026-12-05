@@ -1,6 +1,11 @@
 let amapLoadPromise = null;
 let loadedKey = '';
 
+export function toAmapLngLat(AMap, coord) {
+  if (!AMap || !Array.isArray(coord) || coord.length < 2) return null;
+  return new AMap.LngLat(Number(coord[1]), Number(coord[0]));
+}
+
 export function loadAmapSdk(apiKey, securityJsCode = '') {
   const key = (apiKey || '').trim();
   if (!key) return Promise.resolve(null);
@@ -24,7 +29,7 @@ export function loadAmapSdk(apiKey, securityJsCode = '') {
     script.id = 'amap-jsapi-script';
     script.async = true;
     script.defer = true;
-    script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(key)}&plugin=AMap.Driving,AMap.HeatMap,AMap.Scale`;
+    script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(key)}&plugin=AMap.Driving,AMap.HeatMap,AMap.Scale,AMap.ToolBar`;
     script.onload = () => {
       if (window.AMap) resolve(window.AMap);
       else reject(new Error('AMap SDK dimuat tetapi objek AMap tidak tersedia'));

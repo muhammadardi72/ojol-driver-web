@@ -1,22 +1,66 @@
 import { S, DRV_COORDS, TIERS, fmt, km1, pad2, getCurrentTier, computeEffectiveFee } from '../state/store.js';
-import { renderQrisSvg } from '../services/qrisService.js';
+import { renderQrisSvg, DANA_MERCHANT_PROFILE } from '../services/qrisService.js';
 import { ic } from './icons.js';
 
 export const SHEETS = {
+  'customer-tester'() {
+    const activeCustOrders = (S.customerOrdersHistory || []).slice(0, 5);
+    return `
+      <div class="between-h">
+        <h3>Mode Uji App Customer</h3>
+        <span class="chip ok">Firestore Live</span>
+      </div>
+      <div class="sm muted">Simulasikan order asli dari sisi <b>App Customer</b> ke antrean Firestore yang sama. Saldo <b>OJOL Payment</b> terikat pada akun <b>${S.email || 'Mitra'}</b>.</div>
+
+      <div class="card" style="margin-top:8px;padding:10px 12px">
+        <div class="between-h">
+          <span class="sm"><b>Saldo OJOL Payment (Akun Aktif)</b></span>
+          <b class="num" style="color:var(--brand)">${fmt(S.saldo)}</b>
+        </div>
+        <div class="sm muted" style="margin-top:2px">Wallet ID: <code>${S.walletId || 'w_ojol_unified_default'}</code></div>
+      </div>
+
+      <div class="field">
+        <label>Pilih Skenario Order Pelanggan (Jabodetabek)</label>
+        <div class="chips">
+          <button class="pick" data-act="customer-create-order" data-idx="0">OJOL Bike · QRIS (Margonda)</button>
+          <button class="pick" data-act="customer-create-order" data-idx="1">OJOL Food · QRIS (Tole Iskandar)</button>
+          <button class="pick" data-act="customer-create-order" data-idx="2">OJOL Send · Tunai (Lenteng Agung)</button>
+          <button class="pick" data-act="customer-create-order" data-idx="3">OJOL Car · OJOL Payment</button>
+        </div>
+      </div>
+
+      ${activeCustOrders.length ? `
+        <div class="card" style="padding:10px 12px;max-height:150px;overflow-y:auto">
+          <div class="sm" style="margin-bottom:6px"><b>Riwayat Kiriman App Customer:</b></div>
+          ${activeCustOrders.map(co => `
+            <div class="li" style="padding:5px 0">
+              <span class="chip blue">${co.id}</span>
+              <span class="t"><b>${co.kind}</b> · ${co.payLabel || co.payFixed}</span>
+              <span class="chip ok num">${fmt(co.fare)}</span>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+
+      <button class="btn ghost" data-act="close">Tutup</button>
+    `;
+  },
+
   'amap-config'() {
     return `
       <div class="between-h">
         <h3>Pengaturan AMap (AutoNavi)</h3>
         <span class="chip blue">Jabodetabek</span>
       </div>
-      <div class="sm muted">Masukkan AMap JS API Key (dan Security Code jika memakai JS API v2.0).</div>
+      <div class="sm muted">AMap JS API Key & Security Code untuk peta HD dan navigasi belokan.</div>
       <div class="field" style="margin-top:8px">
         <label>AMap API Key</label>
-        <input class="inp" id="amap-key-input" type="text" placeholder="Contoh: a1b2c3d4e5f6..." value="${S.amapKey || ''}">
+        <input class="inp" id="amap-key-input" type="text" value="${S.amapKey || ''}">
       </div>
       <div class="field">
-        <label>Security JS Code (Opsional)</label>
-        <input class="inp" id="amap-sec-input" type="text" placeholder="Security code AMap (opsional)" value="${S.amapSecurityJsCode || ''}">
+        <label>Security JS Code</label>
+        <input class="inp" id="amap-sec-input" type="text" value="${S.amapSecurityJsCode || ''}">
       </div>
       <div class="row" style="gap:8px">
         <button class="btn" style="flex:2" data-act="save-amap-config">Simpan & Aktifkan AMap</button>
@@ -186,8 +230,16 @@ export const SHEETS = {
           <b style="font-size:13px">QRIS OJOL MITRA</b>
           <span class="chip sun num">Batas ${mm}:${ss}</span>
         </div>
-        ${S.activeTopupSession ? renderQrisSvg(S.activeTopupSession.qrisPayload, 184) : ''}
-        ${S.activeTopupSession ? `<div style="font-size:9.5px;word-break:break-all;color:#334155;background:#f1f5f9;padding:5px 7px;border-radius:8px;width:100%">${S.activeTopupSession.qrisPayload}</div>` : ''}
+        <svg width="160" height="160" viewBox="0 0 160 160" aria-label="Kode QRIS">
+          <rect width="160" height="160" fill="#fff"/>
+          <rect x="12" y="12" width="38" height="38" fill="none" stroke="#111" stroke-width="6"/>
+          <rect x="22" y="22" width="18" height="18" fill="#111"/>
+          <rect x="110" y="12" width="38" height="38" fill="none" stroke="#111" stroke-width="6"/>
+          <rect x="120" y="22" width="18" height="18" fill="#111"/>
+          <rect x="12" y="110" width="38" height="38" fill="none" stroke="#111" stroke-width="6"/>
+          <rect x="22" y="120" width="18" height="18" fill="#111"/>
+          <path d="M62 16h12v12H62zm24 0h12v24H86zM62 40h12v12H62zM16 62h24v12H16zm36 0h12v24H52zm24 12h24v12H76zm36-12h12v24h-12zm24 12h12v12h-12zM62 96h12v12H62zm24 12h12v24H86zm24-12h24v12h-24zm12 24h24v12h-24zM62 132h12v16H62z" fill="#111"/>
+        </svg>
         <div style="font-weight:800;font-size:16px" class="num">${fmt(S.topupAmt)}</div>
         <div class="sm" style="color:#555">NMID: ID1026889044120 · a.n. OJOL Mitra Indonesia</div>
       </div>

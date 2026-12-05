@@ -57,6 +57,76 @@ export const DEST_PRESETS = [
 export const ORDERS_POOL = [
   {
     svc: 'food',
+    subType: 'food-single-outlet-double',
+    kind: 'Food Double · 1 Outlet Sama (3 Titik)',
+    payFixed: 'qris',
+    isMulti: true,
+    km: 6.2,
+    pk: 0.25,
+    bonus: 5500,
+    fee: 1600,
+    fare: 26500,
+    waypoints: [
+      {
+        pointNum: 1, type: 'pickup', label: 'Titik 1 · Ambil 2 Pesanan di Outlet',
+        verifiedOutlet: true, outletName: 'Gerobak Taichan Mas Ikal - Abadijaya', senderName: 'Gerobak Taichan Mas Ikal - Abadijaya',
+        addr: 'Jl. Proklamasi No. 24, Abadijaya, Sukmajaya, Depok', coord: [-6.3918, 106.8421],
+        items: [
+          { id: 'ITEM-A1', prefix: 'OF', recipient: 'Marsha Amelia', itemCount: 2, unreadChat: 1, desc: '1x Taichan Ayam + 1x Taichan Mix Kulit', addr: 'Jl. Tole Iskandar No. 45, Depok', itemPrice: 66000, photoTaken: false, photoDataUrl: '' },
+          { id: 'ITEM-A2', prefix: 'OF', recipient: 'Raka Pratama', itemCount: 3, unreadChat: 0, desc: '2x Taichan Dada + 1x Lontong & Es Teh', addr: 'Komplek Pesona Depok Estate Blok B3', itemPrice: 74000, photoTaken: false, photoDataUrl: '' }
+        ]
+      },
+      {
+        pointNum: 2, type: 'drop', label: 'Titik 2 · Antar Pesanan #1',
+        verifiedOutlet: false, senderName: 'Marsha Amelia (Penerima 1)',
+        addr: 'Jl. Tole Iskandar No. 45, Sukmajaya, Depok', coord: [-6.3976, 106.8384],
+        items: [{ id: 'ITEM-A1', prefix: 'OF', recipient: 'Marsha Amelia', itemCount: 2, unreadChat: 1, desc: '1x Taichan Ayam + 1x Taichan Mix Kulit', addr: 'Jl. Tole Iskandar No. 45, Depok', itemPrice: 66000, photoTaken: false, photoDataUrl: '' }]
+      },
+      {
+        pointNum: 3, type: 'drop', label: 'Titik 3 · Antar Pesanan #2',
+        verifiedOutlet: false, senderName: 'Raka Pratama (Penerima 2)',
+        addr: 'Komplek Pesona Depok Estate Blok B3, Depok', coord: [-6.3885, 106.8352],
+        items: [{ id: 'ITEM-A2', prefix: 'OF', recipient: 'Raka Pratama', itemCount: 3, unreadChat: 0, desc: '2x Taichan Dada + 1x Lontong & Es Teh', addr: 'Komplek Pesona Depok Estate Blok B3', itemPrice: 74000, photoTaken: false, photoDataUrl: '' }]
+      }
+    ]
+  },
+  {
+    svc: 'instant',
+    subType: 'instant-single-outlet-double',
+    kind: 'Instant Double · 1 Toko/Gudang Sama (3 Titik)',
+    payFixed: 'qris',
+    isMulti: true,
+    km: 8.5,
+    pk: 0.3,
+    bonus: 7000,
+    fee: 1900,
+    fare: 31000,
+    waypoints: [
+      {
+        pointNum: 1, type: 'pickup', label: 'Titik 1 · Ambil 2 Paket di Toko',
+        verifiedOutlet: true, outletName: 'Vapeboss & Gadget Store - Kemakmuran', senderName: 'Vapeboss & Gadget Store - Kemakmuran',
+        addr: 'Jl. Kemakmuran Raya No. 18, Mekarjaya, Depok', coord: [-6.3932, 106.8368],
+        items: [
+          { id: 'PKT-S1', prefix: 'OS', recipient: 'Dimas Anggara', itemCount: 1, unreadChat: 1, desc: '1x Box Aksesoris Audio (0,6 kg · Segel)', addr: 'Jl. Sentosa Raya No. 12, Depok', itemPrice: 18500, photoTaken: false, photoDataUrl: '' },
+          { id: 'PKT-S2', prefix: 'OS', recipient: 'Siti Nurhaliza', itemCount: 2, unreadChat: 0, desc: '2x Pouch Charger & Kabel Fast-Charge (0,9 kg)', addr: 'Jl. Majapahit Raya No. 9, Depok', itemPrice: 21000, photoTaken: false, photoDataUrl: '' }
+        ]
+      },
+      {
+        pointNum: 2, type: 'drop', label: 'Titik 2 · Antar Paket #1',
+        verifiedOutlet: false, senderName: 'Dimas Anggara (Penerima 1)',
+        addr: 'Jl. Sentosa Raya No. 12, Mekarjaya, Depok', coord: [-6.3961, 106.8355],
+        items: [{ id: 'PKT-S1', prefix: 'OS', recipient: 'Dimas Anggara', itemCount: 1, unreadChat: 1, desc: '1x Box Aksesoris Audio (0,6 kg · Segel)', addr: 'Jl. Sentosa Raya No. 12, Depok', itemPrice: 18500, photoTaken: false, photoDataUrl: '' }]
+      },
+      {
+        pointNum: 3, type: 'drop', label: 'Titik 3 · Antar Paket #2',
+        verifiedOutlet: false, senderName: 'Siti Nurhaliza (Penerima 2)',
+        addr: 'Jl. Majapahit Raya No. 9, Abadijaya, Depok', coord: [-6.3904, 106.8409],
+        items: [{ id: 'PKT-S2', prefix: 'OS', recipient: 'Siti Nurhaliza', itemCount: 2, unreadChat: 0, desc: '2x Pouch Charger & Kabel Fast-Charge (0,9 kg)', addr: 'Jl. Majapahit Raya No. 9, Depok', itemPrice: 21000, photoTaken: false, photoDataUrl: '' }]
+      }
+    ]
+  },
+  {
+    svc: 'food',
     subType: 'food-double',
     kind: 'Food Double · 2 Outlet Berbeda (4 Titik)',
     payFixed: 'qris',
@@ -182,13 +252,18 @@ export const S = {
   walletId: '',
   activeTopupSession: null,
   destRouteInfo: null,
+  danaNmid: 'ID0000000000000',
+  danaMerchantName: 'OJOL PAYMENT APP',
+  danaMerchantCity: 'JABODETABEK',
+  customerOrdersHistory: [],
+  activeCustomerOrderId: null,
   authTab: 'login',
   authProvider: 'Firebase Auth',
   screen: 'beranda',
   theme: 'auto',
   mapStyle: 'amap-normal',
   mapEngine: 'amap',
-  amapKey: '148a84c7404cc5a450dfe3bf1755c52d',
+  amapKey: '2f52147cc8783767e35af29bf9eed6fe',
   amapSecurityJsCode: '2941d23d7d90478e2bce2d3d1fa4f4b8',
   gpsStreet: 'Jl. Raya Lenteng Agung, Jagakarsa',
   gpsAccuracyM: 12,
@@ -241,6 +316,8 @@ export const S = {
   ],
   order: null,
   minimized: false,
+  activeBatchTabIdx: 0,
+  showPickupGuideline: false,
   showAllPoints: false,
   is3DNav: true,
   offRoute: false,

@@ -1,7 +1,7 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { DRV_COORDS, S } from '../state/store.js';
-import { loadAmapSdk } from './amapLoaderService.js';
+import { loadAmapSdk, toAmapLngLat } from './amapLoaderService.js';
 
 let homeMap = null;
 let navMap = null;
@@ -72,6 +72,103 @@ async function queryAmapDrivingSteps(waypointsLatLng) {
     });
   } catch (_) {
     return null;
+  }
+}
+
+let navAmapInst = null;
+let navAmapRouteLine = null;
+let navAmapHaloLine = null;
+let navAmapMarkers = [];
+let navAmapDriverMarker = null;
+
+function clearNavAmapOverlays() {
+  if (navAmapInst) {
+    if (navAmapRouteLine) { try { navAmapInst.remove(navAmapRouteLine); } catch (_) {} navAmapRouteLine = null; }
+    if (navAmapHaloLine) { try { navAmapInst.remove(navAmapHaloLine); } catch (_) {} navAmapHaloLine = null; }
+    if (navAmapDriverMarker) { try { navAmapInst.remove(navAmapDriverMarker); } catch (_) {} navAmapDriverMarker = null; }
+    navAmapMarkers.forEach(m => { try { navAmapInst.remove(m); } catch (_) {} });
+  }
+  navAmapMarkers = [];
+}
+
+async function mountNavAmapEngine(el, coords, stops, driverCoord, puckHtml) {
+  if (!el || !S.amapKey) return false;
+  try {
+    const AMap = await loadAmapSdk(S.amapKey, S.amapSecurityJsCode);
+    if (!AMap || !AMap.Map) return false;
+
+    const existingLeaf = el.querySelector('.leaflet-container');
+    if (existingLeaf) existingLeaf.remove();
+
+    if (navAmapInst) {
+      try { navAmapInst.destroy(); } catch (_) {}
+      navAmapInst = null;
+    }
+
+    const centerCoord = driverCoord || coords[0] || DRV_COORDS;
+    navAmapInst = new AMap.Map(el, {
+      center: [centerCoord[1], centerCoord[0]],
+      zoom: 16,
+      mapStyle: isDarkEffective() ? 'amap://styles/dark' : 'amap://styles/normal',
+      viewMode: '3D',
+      pitch: S.headingUp ? 36 : 0
+    });
+
+    clearNavAmapOverlays();
+
+    if (Array.isArray(coords) && coords.length > 1) {
+      const path = coords.map(pt => toAmapLngLat(AMap, pt)).filter(Boolean);
+      navAmapHaloLine = new AMap.Polyline({
+        path,
+        strokeColor: '#FFFFFF',
+        strokeWeight: 10,
+        strokeOpacity: 0.92,
+        lineJoin: 'round',
+        lineCap: 'round',
+        zIndex: 40
+      });
+      navAmapRouteLine = new AMap.Polyline({
+        path,
+        strokeColor: '#0A84FF',
+        strokeWeight: 6,
+        strokeOpacity: 0.98,
+        lineJoin: 'round',
+        lineCap: 'round',
+        zIndex: 45
+      });
+      navAmapInst.add([navAmapHaloLine, navAmapRouteLine]);
+    }
+
+    (stops || []).forEach((st, idx) => {
+      if (!Array.isArray(st.coord)) return;
+      const isPickup = st.type === 'pickup';
+      const bg = isPickup ? '#30D158' : '#FF3B30';
+      const label = isPickup ? 'J' : `T${idx + 1}`;
+      const mk = new AMap.Marker({
+        position: toAmapLngLat(AMap, st.coord),
+        offset: new AMap.Pixel(-15, -30),
+        content: `<div class="pin-3d" style="background:${bg}"><span>${label}</span></div>`,
+        zIndex: 50
+      });
+      navAmapInst.add(mk);
+      navAmapMarkers.push(mk);
+    });
+
+    const dCoord = driverCoord || coords[0] || DRV_COORDS;
+    navAmapDriverMarker = new AMap.Marker({
+      position: toAmapLngLat(AMap, dCoord),
+      offset: new AMap.Pixel(-19, -19),
+      content: `<div style="width:38px;height:38px;display:grid;place-items:center">${puckHtml}</div>`,
+      zIndex: 60
+    });
+    navAmapInst.add(navAmapDriverMarker);
+
+    // Keep driver blue puck centered in navigation mode
+    navAmapInst.setCenter([dCoord[1], dCoord[0]]);
+    navAmapInst.setZoom(16);
+    return true;
+  } catch (_) {
+    return false;
   }
 }
 
@@ -147,23 +244,21 @@ function createOfflineRoadFallbackLayer() {
 
 function addCleanTileLayer(map) {
   const dark = isDarkEffective();
-  let url = dark
-    ? 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'
-    : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
-  if (S.mapStyle === 'esri-topo') {
-    url = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}';
-  } else if (S.mapStyle === 'esri-dark') {
-    url = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
-  }
-  let fallbackAdded = false;
-  const layer = L.tileLayer(url, { maxNativeZoom: 16, maxZoom: 19, crossOrigin: true });
-  layer.on('tileerror', () => {
-    if (!fallbackAdded) {
-      fallbackAdded = true;
-      createOfflineRoadFallbackLayer().addTo(map);
-    }
-  });
-  layer.addTo(map);
+  const url = dark
+    ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+    : (S.mapStyle === 'esri-topo'
+      ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}'
+      : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png');
+  const isCarto = url.includes('cartocdn.com');
+  L.tileLayer(url, {
+    subdomains: isCarto ? 'abcd' : ['server', 'services'],
+    maxZoom: 19,
+    detectRetina: true,
+    tileSize: isCarto ? 256 : 512,
+    zoomOffset: isCarto ? 0 : -1,
+    updateWhenIdle: false,
+    keepBuffer: 4
+  }).addTo(map);
 }
 
 function calcBearing(a, b) {
@@ -275,7 +370,14 @@ export function initHomeLeaflet(puckHtml) {
     try { homeMap.remove(); } catch (_) {}
     homeMap = null;
   }
-  homeMap = L.map(el, { center: DRV_COORDS, zoom: 14.5, zoomSnap: 0.25, zoomDelta: 0.5, zoomControl: false, attributionControl: false });
+  homeMap = L.map(el, {
+    center: DRV_COORDS,
+    zoom: 15,
+    zoomSnap: 0.25,
+    zoomDelta: 0.5,
+    zoomControl: false,
+    attributionControl: false
+  });
   addCleanTileLayer(homeMap);
   homeLayerGroup = L.layerGroup().addTo(homeMap);
 
@@ -283,22 +385,22 @@ export function initHomeLeaflet(puckHtml) {
     if (!homeMap || !homeLayerGroup) return;
     homeLayerGroup.clearLayers();
 
+    // Geographically anchored heatmap zones (stay locked to real coordinates on zoom/pan)
     if (S.heat) {
-      const b = homeMap.getBounds().pad(0.35);
-      const visibleHubs = JABODETABEK_HEAT_HUBS.filter(z => b.contains(z.c));
-      const c = homeMap.getCenter();
-      const dynamicAmbient = [
-        { c: [c.lat + 0.0022, c.lng + 0.0018], v: 'hot' },
-        { c: [c.lat - 0.0025, c.lng - 0.0016], v: 'warm' }
-      ];
-      [...visibleHubs, ...dynamicAmbient].forEach(z => {
-        const blobIcon = L.divIcon({
-          className: 'heat-blob-icon',
-          html: buildOrganicHeatmapSvg(z.v),
-          iconSize: [260, 260],
-          iconAnchor: [130, 130]
-        });
-        L.marker(z.c, { icon: blobIcon, interactive: false }).addTo(homeLayerGroup);
+      const b = homeMap.getBounds().pad(0.45);
+      const zNow = homeMap.getZoom();
+      const radiusMeters = Math.max(220, Math.min(1400, 950 * Math.pow(1.35, 15 - zNow)));
+      JABODETABEK_HEAT_HUBS.filter(z => b.contains(z.c)).forEach(z => {
+        const fill = z.v === 'hot' ? '#FF3B30' : (z.v === 'warm' ? '#FF9F0A' : '#30D158');
+        L.circle(z.c, {
+          radius: radiusMeters,
+          color: fill,
+          weight: 1,
+          opacity: 0.28,
+          fillColor: fill,
+          fillOpacity: z.v === 'hot' ? 0.24 : 0.17,
+          interactive: false
+        }).addTo(homeLayerGroup);
       });
     }
 
@@ -337,7 +439,7 @@ export function initHomeLeaflet(puckHtml) {
         wrap.appendChild(amapHost);
         const amapInst = new AMap.Map(amapHost, {
           center: [DRV_COORDS[1], DRV_COORDS[0]],
-          zoom: 14.5,
+          zoom: 15,
           mapStyle: isDarkEffective() ? 'amap://styles/dark' : 'amap://styles/normal',
           viewMode: '3D'
         });
@@ -353,21 +455,49 @@ export function initHomeLeaflet(puckHtml) {
   setTimeout(() => { if (homeMap) homeMap.invalidateSize(); }, 50);
 }
 
-export function initNavLeaflet(puckHtml, onFit) {
+export function initNavLeaflet(coords, stops, puckHtml, driverCoord = null) {
   const el = document.querySelector('#leaflet-nav');
-  if (!el || !S.order) return;
+  if (!el) return;
   if (navMap) {
     try { navMap.remove(); } catch (_) {}
     navMap = null;
   }
-  navDriverMarker = null;
-  navMap = L.map(el, { center: S.order.driverPos || DRV_COORDS, zoom: 16, zoomSnap: 0.25, zoomDelta: 0.5, zoomControl: false, attributionControl: false });
+  if (S.amapKey) {
+    mountNavAmapEngine(el, coords, stops, driverCoord, puckHtml).then(ok => {
+      if (ok) return;
+      mountFallbackNavLeaflet(el, coords, stops, driverCoord, puckHtml);
+    });
+    return;
+  }
+  mountFallbackNavLeaflet(el, coords, stops, driverCoord, puckHtml);
+}
+
+function mountFallbackNavLeaflet(el, coords, stops, driverCoord, puckHtml) {
+  const startCoord = driverCoord || coords[0] || DRV_COORDS;
+  navMap = L.map(el, {
+    center: startCoord,
+    zoom: 16,
+    zoomSnap: 0.25,
+    zoomDelta: 0.5,
+    zoomControl: false,
+    attributionControl: false
+  });
   addCleanTileLayer(navMap);
   navLayerGroup = L.layerGroup().addTo(navMap);
-  setTimeout(() => {
-    if (navMap) navMap.invalidateSize();
-    if (onFit) onFit(S.simProgress, true);
-  }, 50);
+
+  if (coords.length > 1) {
+    L.polyline(coords, { color: '#FFFFFF', weight: 9.5, opacity: .94, lineJoin: 'round', lineCap: 'round' }).addTo(navLayerGroup);
+    L.polyline(coords, { color: '#0A84FF', weight: 6, opacity: .98, lineJoin: 'round', lineCap: 'round' }).addTo(navLayerGroup);
+  }
+  stops.forEach((st, idx) => {
+    const isPickup = st.type === 'pickup';
+    const pinHtml = `<div class="pin-3d" style="background:${isPickup ? '#30D158' : '#FF3B30'}"><span>${isPickup ? 'J' : `T${idx + 1}`}</span></div>`;
+    L.marker(st.coord, { icon: L.divIcon({ className: '', html: pinHtml, iconSize: [30, 30], iconAnchor: [15, 30] }) }).addTo(navLayerGroup);
+  });
+  const drvIcon = L.divIcon({ className: '', html: puckHtml, iconSize: [38, 38], iconAnchor: [19, 19] });
+  navDriverMarker = L.marker(startCoord, { icon: drvIcon }).addTo(navLayerGroup);
+  navMap.setView(startCoord, 16, { animate: false });
+  setTimeout(() => { if (navMap) navMap.invalidateSize(); }, 50);
 }
 
 export async function fitNavMap(prog = 0, lockDriver3D = true, puckHtml = '', onPinClick = null) {
@@ -475,12 +605,28 @@ export function updateNavDriverStep(prog) {
   apply3DHeadingCamera(sampled.bearing, true);
 }
 
-export function syncLiveDriverMarkerOnNav(coord) {
-  if (!navMap || !navDriverMarker || !Array.isArray(coord)) return;
+export function syncLiveDriverMarkerOnNav(coord, bearingDeg = 0) {
+  if (navAmapInst && navAmapDriverMarker && typeof window !== 'undefined' && window.AMap) {
+    const ll = toAmapLngLat(window.AMap, coord);
+    if (ll) {
+      navAmapDriverMarker.setPosition(ll);
+      const dom = navAmapDriverMarker.getContentDom?.();
+      const arrow = dom?.querySelector?.('.puck-arrow');
+      if (arrow) arrow.style.transform = `rotate(${bearingDeg}deg)`;
+      navAmapInst.setCenter(ll);
+    }
+    return;
+  }
+  if (!navDriverMarker) return;
   navDriverMarker.setLatLng(coord);
-  if (S.simRunning) return;
-  navMap.setView(coord, S.is3DNav ? 16.35 : 15.5, { animate: false });
-  apply3DHeadingCamera(S.navBearing, true);
+  const el = navDriverMarker.getElement();
+  if (el) {
+    const arrow = el.querySelector('.puck-arrow');
+    if (arrow) arrow.style.transform = `rotate(${bearingDeg}deg)`;
+  }
+  if (navMap) {
+    navMap.setView(coord, navMap.getZoom(), { animate: false });
+  }
 }
 
 export function getActiveLegCoords() { return activeLegCoords; }

@@ -9,6 +9,147 @@ function formatDistLabel(meters) {
   return meters >= 1000 ? `${km1(meters / 1000)} km` : `${meters} m`;
 }
 
+function renderBatchCheckScreen(o, wp, isCashOrder, collectTotal) {
+  const items = wp.items || [];
+  const activeIdx = Math.min(S.activeBatchTabIdx || 0, Math.max(0, items.length - 1));
+  const curItem = items[activeIdx] || items[0];
+  const allPhotographed = items.every(it => it.photoTaken);
+  const photographedCount = items.filter(it => it.photoTaken).length;
+  const isPickup = wp.type === 'pickup';
+  const isGoods = o.svc === 'instant';
+
+  const headerTitle = wp.verifiedOutlet ? wp.outletName : wp.senderName;
+  const subPhaseLabel = isPickup
+    ? (items.length > 1 ? `Cek Pesanan Batch (${photographedCount}/${items.length} Foto)` : 'Cek & Foto Bukti Ambil')
+    : (items.length > 1 ? `Serah Terima Batch (${photographedCount}/${items.length} Foto)` : 'Foto Bukti Serah Terima');
+
+  const itemCountNum = curItem?.itemCount || 1;
+  const itemUnitLabel = isGoods
+    ? `${itemCountNum} ${itemCountNum > 1 ? 'koli / paket' : 'paket'}`
+    : `${itemCountNum} ${itemCountNum > 1 ? 'item' : 'item'}`;
+
+  return `
+  <div class="batch-check-shell ${isDarkEffective() ? 'is-dark' : ''}">
+    <div class="batch-top-bar">
+      <button class="batch-icon-btn" data-act="batch-back-to-map" aria-label="Kembali ke Peta">${ic('back', 18)}</button>
+      <div class="batch-hdr-info">
+        <span class="batch-kicker">${subPhaseLabel}</span>
+        <strong class="batch-outlet-title">${headerTitle}</strong>
+      </div>
+      <button class="batch-icon-btn" data-act="toggle-pickup-guideline" aria-label="Panduan Foto">?</button>
+    </div>
+
+    ${S.showPickupGuideline ? `
+      <div class="batch-guideline-banner">
+        <div class="between-h">
+          <b>Panduan Foto ${isGoods ? 'Paket / Resi' : 'Struk & Kemasan'}</b>
+          <button class="sm" style="background:none;border:none;color:var(--brand);font-weight:700;cursor:pointer" data-act="toggle-pickup-guideline">Tutup</button>
+        </div>
+        <div class="sm" style="margin-top:4px;line-height:1.45">
+          1. Pastikan kode pesanan <b>#${curItem?.code || ''}</b> pada ${isGoods ? 'label resi / paket' : 'struk kasir / kantong'} terbaca jelas.<br>
+          2. Jika order <b>Double / Batch</b>, ketuk tab kode berikutnya di atas untuk memotret masing-masing pesanan secara terpisah agar tidak tertukar.
+        </div>
+      </div>
+    ` : ''}
+
+    <div class="batch-pills-row" role="tablist">
+      ${items.map((it, idx) => {
+        const isSel = idx === activeIdx;
+        return `
+          <button class="batch-code-pill ${isSel ? 'active' : ''} ${it.photoTaken ? 'done' : ''}" data-act="select-batch-tab" data-v="${idx}">
+            <span>${it.code}</span>
+            ${it.photoTaken ? `<span class="pill-check-dot" title="Foto Terverifikasi">✓</span>` : `<span class="pill-pending-dot"></span>`}
+          </button>
+        `;
+      }).join('')}
+    </div>
+
+    ${curItem ? `
+      <div class="batch-order-meta">
+        <div>
+          <div class="batch-big-code"># ${curItem.code}</div>
+          <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">
+            <span class="batch-count-badge">${ic(isGoods ? 'box' : 'food', 12)} ${itemUnitLabel}</span>
+            <span class="chip ${isCashOrder ? 'sun' : 'ok'}" style="font-size:10.5px">${isCashOrder ? `Tunai · Tagih ${fmt(curItem.itemPrice || collectTotal)}` : 'QRIS · Lunas'}</span>
+          </div>
+          <div class="sm muted" style="margin-top:6px">${curItem.desc}</div>
+        </div>
+      </div>
+
+      <div class="batch-customer-row">
+        <div class="grow">
+          <div class="sm muted">${isPickup ? 'Pemesan / Penerima' : 'Penerima di Titik Ini'}</div>
+          <b style="font-size:15px">${curItem.recipient}</b>
+        </div>
+        <div class="row" style="gap:10px">
+          <button class="batch-comm-btn" data-act="open-call" aria-label="Telepon">${ic('phone', 17)}</button>
+          <button class="batch-comm-btn" data-act="sheet" data-v="chatpax" aria-label="Chat">
+            ${ic('chat', 17)}
+            ${curItem.unreadChat ? `<span class="batch-unread-badge">${curItem.unreadChat}</span>` : ''}
+          </button>
+        </div>
+      </div>
+
+      <div class="batch-photo-card">
+        <div class="between-h" style="margin-bottom:10px">
+          <b style="font-size:14px">${isPickup ? (isGoods ? 'Foto Paket & Resi' : 'Foto Bukti Ambil (Struk)') : 'Foto Bukti Serah Terima'}</b>
+          <button class="batch-guide-link" data-act="toggle-pickup-guideline">Panduan Foto</button>
+        </div>
+
+        ${curItem.photoTaken ? `
+          <div class="batch-photo-preview">
+            <img src="${curItem.photoDataUrl}" alt="Bukti Foto ${curItem.code}" />
+            <button class="batch-trash-btn" data-act="delete-batch-photo" data-v="${curItem.id}" title="Hapus & Foto Ulang" aria-label="Hapus Foto">
+              ${ic('trash', 16)}
+            </button>
+            <div class="batch-photo-stamp">
+              <span>✓ Terverifikasi · #${curItem.code}</span>
+              <span>${curItem.photoTime || 'Baru saja'}</span>
+            </div>
+          </div>
+        ` : `
+          <div class="batch-photo-empty">
+            <div class="batch-cam-ring">${ic('camera', 28)}</div>
+            <b>Belum ada foto untuk #${curItem.code}</b>
+            <div class="sm muted" style="text-align:center;max-width:250px">
+              ${isGoods ? 'Foto paket beserta label resi/kode pengiriman sebelum dibawa.' : 'Foto struk kasir atau kemasan makanan yang bertuliskan kode pesanan.'}
+            </div>
+            <div class="row" style="gap:8px;margin-top:6px;width:100%">
+              <label class="btn" style="flex:1;cursor:pointer;margin:0">
+                ${ic('camera', 16)} Buka Kamera
+                <input type="file" accept="image/*" capture="environment" data-batch-file="${curItem.id}" style="display:none" />
+              </label>
+              <button class="btn ghost" style="flex:1" data-act="capture-batch-sim" data-v="${curItem.id}">
+                Simulasi Foto Struk
+              </button>
+            </div>
+          </div>
+        `}
+      </div>
+    ` : ''}
+
+    <div class="batch-bottom-dock">
+      ${allPhotographed ? `
+        <div class="batch-slide-track" id="batch-slide-track">
+          <div class="batch-slide-fill" id="batch-slide-fill"></div>
+          <div class="batch-slide-thumb" id="batch-slide-thumb" role="slider" aria-label="Geser untuk Konfirmasi Ambil" tabindex="0">
+            <span>»</span>
+          </div>
+          <button class="batch-slide-label" data-act="confirm-wp">
+            ${isPickup
+              ? (items.length > 1 ? `Geser / Ketuk · Ambil ${items.length} Pesanan` : 'Geser / Ketuk · Ambil Order')
+              : 'Geser / Ketuk · Selesaikan Serah Terima'}
+          </button>
+        </div>
+      ` : `
+        <button class="btn sun" disabled style="opacity:.75">
+          Lengkapi Foto (${photographedCount}/${items.length} Pesanan Selesai Difoto)
+        </button>
+      `}
+    </div>
+  </div>`;
+}
+
 export function renderNavView() {
   const o = S.order;
   if (!o) return '';
@@ -33,6 +174,10 @@ export function renderNavView() {
     const wp = o.waypoints[o.wpIdx] || o.waypoints[o.waypoints.length - 1];
     const totalPts = o.waypoints.length;
     const isLastWp = o.wpIdx === totalPts - 1;
+
+    if (o.wpPhase === 'arrived_photo' || o.wpPhase === 'ready_to_confirm') {
+      return renderBatchCheckScreen(o, wp, isCashOrder, collectTotal);
+    }
 
     const phaseStepText =
       o.wpPhase === 'to_point' ? `${wp.pointNum} · ${wp.type === 'pickup' ? 'Ambil Orderan' : 'Antar Orderan'}` :

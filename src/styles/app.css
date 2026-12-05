@@ -403,3 +403,320 @@ button:active { transform: scale(.96); }
 .sw[aria-checked="true"]::after { transform: translateX(18px); }
 .okbig { width: 60px; height: 60px; border-radius: 50%; background: #28CD41; display: grid; place-items: center; color: #fff; margin-inline: auto; }
 .inp, .sel-box { width: 100%; padding: 9px 11px; border-radius: 13px; border: 1px solid var(--line); background: var(--surface); font-size: 12.5px; font-weight: 600; }
+
+
+/* === Batch / Double Order Check & Pickup Photo Screen === */
+.batch-check-shell {
+  position: relative;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px 96px;
+  background: var(--bg, #F2F4F8);
+  color: var(--ink, #0F172A);
+  overflow-y: auto;
+}
+.batch-check-shell.is-dark {
+  background: #0F1214;
+  color: #F8FAFC;
+}
+.batch-top-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.batch-icon-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(255, 255, 255, 0.85);
+  color: inherit;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.batch-check-shell.is-dark .batch-icon-btn {
+  background: rgba(30, 36, 40, 0.9);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+.batch-hdr-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.batch-kicker {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.72;
+}
+.batch-outlet-title {
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.batch-guideline-banner {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(10, 132, 255, 0.12);
+  border: 1px solid rgba(10, 132, 255, 0.3);
+}
+.batch-pills-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.batch-code-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  background: rgba(16, 185, 129, 0.12);
+  color: #059669;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 0.3px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+.batch-check-shell.is-dark .batch-code-pill {
+  background: #143628;
+  color: #6EE7B7;
+  border-color: rgba(52, 211, 153, 0.3);
+}
+.batch-code-pill.active {
+  background: #0F172A;
+  color: #FFFFFF;
+  border-color: #0F172A;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.22);
+}
+.batch-check-shell.is-dark .batch-code-pill.active {
+  background: #F8FAFC;
+  color: #0F172A;
+  border-color: #F8FAFC;
+}
+.pill-check-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #10B981;
+  color: #FFFFFF;
+  font-size: 10px;
+}
+.pill-pending-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #F59E0B;
+}
+.batch-order-meta {
+  padding: 4px 2px;
+}
+.batch-big-code {
+  font-size: 24px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+}
+.batch-count-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(10, 132, 255, 0.16);
+  color: #0A84FF;
+  font-weight: 700;
+  font-size: 11.5px;
+}
+.batch-check-shell.is-dark .batch-count-badge {
+  background: #133963;
+  color: #7CC0FF;
+}
+.batch-customer-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+.batch-check-shell.is-dark .batch-customer-row {
+  background: #191D20;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+.batch-comm-btn {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(148, 163, 184, 0.14);
+  color: inherit;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.batch-unread-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #EF4444;
+  color: #FFFFFF;
+  font-size: 10px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+}
+.batch-photo-card {
+  padding: 14px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+}
+.batch-check-shell.is-dark .batch-photo-card {
+  background: #1A1E21;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+.batch-guide-link {
+  background: none;
+  border: none;
+  color: #0A84FF;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.batch-photo-preview {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: #0F172A;
+}
+.batch-photo-preview img {
+  display: block;
+  width: 100%;
+  max-height: 270px;
+  object-fit: cover;
+}
+.batch-trash-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(8px);
+  color: #FFFFFF;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.batch-photo-stamp {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.74);
+  backdrop-filter: blur(8px);
+  color: #6EE7B7;
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  justify-content: space-between;
+}
+.batch-photo-empty {
+  min-height: 210px;
+  border-radius: 14px;
+  border: 1.5px dashed rgba(148, 163, 184, 0.45);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 18px;
+}
+.batch-cam-ring {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: rgba(10, 132, 255, 0.14);
+  color: #0A84FF;
+  display: grid;
+  place-items: center;
+}
+.batch-bottom-dock {
+  position: sticky;
+  bottom: 0;
+  padding-top: 8px;
+  margin-top: auto;
+}
+.batch-slide-track {
+  position: relative;
+  height: 54px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #10B981, #059669);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px;
+  overflow: hidden;
+  box-shadow: 0 10px 24px rgba(16, 185, 129, 0.34);
+}
+.batch-slide-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  background: rgba(255, 255, 255, 0.18);
+  pointer-events: none;
+}
+.batch-slide-thumb {
+  position: absolute;
+  left: 5px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #0F172A;
+  color: #34D399;
+  font-size: 18px;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  z-index: 2;
+}
+.batch-slide-label {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: #FFFFFF;
+  font-weight: 800;
+  font-size: 13.5px;
+  padding-left: 38px;
+  cursor: pointer;
+}
