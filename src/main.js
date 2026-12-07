@@ -803,26 +803,136 @@ const ACTIONS = {
   'pick-preset-dest': v => { const it = DEST_PRESETS[+v]; if (it) { S.destination = it; toast(`Tujuan searah: ${it.name}`); render(); } },
   'clear-dest': () => { S.destination = null; render(); },
   'set-period': v => { S.earnPeriod = v; render(); },
+  'clear-kyc-photo': key => {
+    if (S.kycProfile && key in S.kycProfile) {
+      S.kycProfile[key] = '';
+      render();
+    }
+  },
+  'open-withdraw': () => openSheet('withdraw'),
+  'submit-withdraw': async () => {
+    const providerName = ($('#wd-provider')?.value || 'BCA (ATM / Mobile)').trim();
+    const accountNumber = ($('#wd-account-no')?.value || '').trim();
+    const accountHolder = ($('#wd-account-holder')?.value || S.name || '').trim();
+    const amount = Number($('#wd-amount')?.value || 0);
+
+    if (!accountNumber) {
+      toast('Masukkan nomor rekening atau nomor HP e-wallet tujuan.');
+      return;
+    }
+    if (amount < 10000) {
+      toast('Minimal pencairan saldo adalah Rp 10.000.');
+      return;
+    }
+
+    const wId = resolveUnifiedWalletId(S.email, S.uid);
+    const res = await requestWalletWithdrawal({
+      walletId: wId,
+      ownerName: S.name,
+      channelType: providerName.includes('E-Wallet') ? 'EWALLET' : 'BANK_ATM',
+      providerName,
+      accountNumber,
+      accountHolder,
+      amount
+    });
+
+    if (!res.ok) {
+      toast(res.reason || 'Saldo tidak mencukupi.');
+      return;
+    }
+
+    S.saldo = res.balance;
+    S.tx.unshift({
+      t: `Cair ke ${providerName} (${accountNumber})`,
+      tm: nowT(),
+      a: amount,
+      d: 'out'
+    });
+    S.withdrawHistory = [res.record, ...(S.withdrawHistory || [])].slice(0, 15);
+    closeSheet();
+    toast(`Pengajuan pencairan ${fmt(amount)} ke ${providerName} berhasil dicatat!`);
+    render();
+  },
   'open-topup': () => { S.topupStep = 'select'; openSheet('topup'); },
-  'pick-topup': v => { S.topupAmt = +v; openSheet('topup'); },
-  'generate-qris': () => {
+  'pick-topup': v => {
+    S.topupAmt = +v;
+    openSheet('topup');
+  },
+  'generate-qris': async () => {
+    const customInput = Number($('#custom-topup-amt')?.value || 0);
+    if (customInput >= 1500) S.topupAmt = Math.round(customInput);
+    if (S.topupAmt < 1500) {
+      toast('Minimal nominal QRIS DurianPay adalah Rp 1.500');
+      return;
+    }
+
+    toast('Menghubungkan ke DurianPay & membuat kode QRIS...');
+    const wId = resolveUnifiedWalletId(S.email, S.uid);
+    const session = await createUnifiedTopupQris({
+      walletId: wId,
+      ownerName: S.name,
+      ownerEmail: S.email,
+      ownerPhone: S.phone,
+      amount: S.topupAmt,
+      sourceApp: 'driver'
+    });
+
+    S.activeTopupSession = session;
     S.topupStep = 'qr';
     S.qrisSeconds = 900;
     openSheet('topup');
+
     if (qrisTimer) clearInterval(qrisTimer);
-    qrisTimer = setInterval(() => {
-      if (!S.sh || S.sh.name !== 'topup' || S.topupStep !== 'qr') { clearInterval(qrisTimer); return; }
+    qrisTimer = setInterval(async () => {
+      if (!S.sh || S.sh.name !== 'topup' || S.topupStep !== 'qr') {
+        clearInterval(qrisTimer);
+        return;
+      }
       S.qrisSeconds = Math.max(0, S.qrisSeconds - 1);
+
+      // Auto-poll DurianPay status every 4 seconds when real paymentId/dpOrderId exists
+      if (S.qrisSeconds % 4 === 0 && (session.paymentId || session.dpOrderId)) {
+        const st = await checkDurianPayQrisStatus({
+          paymentId: session.paymentId,
+          dpOrderId: session.dpOrderId
+        });
+        if (st && st.paid) {
+          clearInterval(qrisTimer);
+          await finalizePaidQrisTopup(session);
+          return;
+        }
+      }
       openSheet('topup');
     }, 1000);
   },
-  'back-topup-select': () => { if (qrisTimer) clearInterval(qrisTimer); S.topupStep = 'select'; openSheet('topup'); },
-  'confirm-topup-qris': () => {
-    S.saldo += S.topupAmt;
-    S.tx.unshift({ t: 'Top Up Saldo via QRIS', d: `Hari ini, ${nowT()}`, a: S.topupAmt, k: 'wallet' });
-    closeSheet();
-    toast(`Top up ${fmt(S.topupAmt)} berhasil masuk!`);
-    render();
+  'check-durian-status': async () => {
+    const sess = S.activeTopupSession;
+    if (!sess) return;
+    if (!sess.paymentId && !sess.dpOrderId) {
+      toast('Mode Sandbox aktif (belum ada DURIANPAY_API_KEY live). Gunakan tombol Konfirmasi Masuk Dompet untuk uji saldo.');
+      return;
+    }
+    toast('Mengecek status pembayaran ke DurianPay...');
+    const st = await checkDurianPayQrisStatus({
+      paymentId: sess.paymentId,
+      dpOrderId: sess.dpOrderId
+    });
+    if (st && st.paid) {
+      if (qrisTimer) clearInterval(qrisTimer);
+      await finalizePaidQrisTopup(sess);
+    } else {
+      toast(`Status DurianPay saat ini: ${st?.status || 'MENUNGGU PEMBAYARAN'}`);
+    }
+  },
+  'back-topup-select': () => {
+    if (qrisTimer) clearInterval(qrisTimer);
+    S.topupStep = 'select';
+    openSheet('topup');
+  },
+  'confirm-topup-qris': async () => {
+    const sess = S.activeTopupSession;
+    if (qrisTimer) clearInterval(qrisTimer);
+    await finalizePaidQrisTopup(sess);
   },
   'set-radius': v => {
     S.radiusKm = +v;
@@ -1007,4 +1117,20 @@ document.addEventListener('pointerup', () => {
   const fill = document.getElementById('batch-slide-fill');
   if (fill) fill.style.width = '0px';
   slidingThumb = null;
+});
+
+
+document.addEventListener('change', e => {
+  const inp = e.target;
+  if (inp && inp.matches && inp.matches('input[data-kyc-file]')) {
+    const key = inp.getAttribute('data-kyc-file');
+    const file = inp.files && inp.files[0];
+    if (!file || !key) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      S.kycProfile = { ...(S.kycProfile || {}), [key]: String(ev.target?.result || '') };
+      render();
+    };
+    reader.readAsDataURL(file);
+  }
 });

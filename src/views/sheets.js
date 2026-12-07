@@ -176,37 +176,107 @@ export const SHEETS = {
     </div>`;
   },
 
+  'withdraw'() {
+    const kp = S.kycProfile || {};
+    return `
+      <div class="between-h">
+        <h3>Cairkan ke ATM / E-Wallet</h3>
+        <span class="chip ok num">Saldo ${fmt(S.saldo)}</span>
+      </div>
+      <div class="sm muted">Pilih tujuan pencairan saldo ke rekening ATM/Bank atau E-Wallet aktif.</div>
+
+      <div class="field" style="margin-top:8px">
+        <label>Tujuan Bank / E-Wallet</label>
+        <select class="inp" id="wd-provider">
+          <option value="DANA E-Wallet">DANA E-Wallet (Utama)</option>
+          <option value="OVO E-Wallet">OVO E-Wallet</option>
+          <option value="GoPay E-Wallet">GoPay E-Wallet</option>
+          <option value="BCA (ATM / Mobile)">BCA (ATM / Mobile)</option>
+          <option value="BRI (ATM / BRImo)">BRI (ATM / BRImo)</option>
+          <option value="Mandiri (ATM / Livin)">Mandiri (ATM / Livin)</option>
+          <option value="BNI (ATM / wondr)">BNI (ATM / wondr)</option>
+          <option value="Bank DKI">Bank DKI (BPD)</option>
+          <option value="Bank BJB (Jabar Banten)">Bank BJB (Jabar Banten · BPD)</option>
+          <option value="Bank Jateng">Bank Jateng (BPD)</option>
+          <option value="Bank Jatim">Bank Jatim (BPD)</option>
+          <option value="Bank BPD DIY">Bank BPD DIY</option>
+          <option value="Bank Sumut">Bank Sumut (BPD)</option>
+          <option value="Bank Nagari (Sumbar)">Bank Nagari (Sumbar · BPD)</option>
+          <option value="Bank Sumsel Babel">Bank Sumsel Babel (BPD)</option>
+          <option value="Bank Kalsel">Bank Kalsel (BPD)</option>
+          <option value="Bank Kaltimtara">Bank Kaltimtara (BPD)</option>
+          <option value="Bank Sulselbar">Bank Sulselbar (BPD)</option>
+          <option value="Bank BPD Bali">Bank BPD Bali</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label>Nomor Rekening / Nomor HP E-Wallet</label>
+        <input class="inp" id="wd-account-no" type="text" placeholder="Contoh: 5270123456 atau 0812xxxx" value="${S.phone || ''}">
+      </div>
+
+      <div class="field">
+        <label>Nama Pemilik Rekening / Akun (Sesuai KTP)</label>
+        <input class="inp" id="wd-account-holder" type="text" placeholder="Nama lengkap sesuai KTP" value="${kp.namaKtp || S.name || ''}">
+      </div>
+
+      <div class="field">
+        <label>Nominal Pencairan (Min. Rp 10.000)</label>
+        <input class="inp" id="wd-amount" type="number" min="10000" step="5000" placeholder="Contoh: 50000" value="50000">
+      </div>
+
+      <div class="row" style="gap:8px">
+        <button class="btn" style="flex:2" data-act="submit-withdraw">Ajukan Pencairan Saldo</button>
+        <button class="btn ghost" style="flex:1" data-act="close">Batal</button>
+      </div>
+    `;
+  },
+
   topup() {
-    const opts = [20000, 50000, 100000, 200000];
+    const opts = [10000, 25000, 50000, 100000, 250000];
     if (S.topupStep === 'qr') {
       const mm = pad2(Math.floor(S.qrisSeconds / 60));
       const ss = pad2(S.qrisSeconds % 60);
-      return `<h3>Scan Kode QRIS</h3>
+      const sess = S.activeTopupSession;
+      const qrImg = sess?.qrImageDataUrl || '';
+      const isLiveDp = sess?.isRealScannable;
+      return `
+      <div class="between-h">
+        <h3>Scan QRIS DurianPay</h3>
+        <span class="chip ${isLiveDp ? 'ok' : 'sun'}">${isLiveDp ? 'QRIS DurianPay Aktif' : 'Sandbox Preview'}</span>
+      </div>
       <div class="qris-box">
         <div class="between-h" style="width:100%">
-          <b style="font-size:13px">QRIS OJOL MITRA</b>
+          <b style="font-size:13px">OJOL PAYMENT · ${sess?.txId || 'QRIS'}</b>
           <span class="chip sun num">Batas ${mm}:${ss}</span>
         </div>
-        <svg width="160" height="160" viewBox="0 0 160 160" aria-label="Kode QRIS">
-          <rect width="160" height="160" fill="#fff"/>
-          <rect x="12" y="12" width="38" height="38" fill="none" stroke="#111" stroke-width="6"/>
-          <rect x="22" y="22" width="18" height="18" fill="#111"/>
-          <rect x="110" y="12" width="38" height="38" fill="none" stroke="#111" stroke-width="6"/>
-          <rect x="120" y="22" width="18" height="18" fill="#111"/>
-          <rect x="12" y="110" width="38" height="38" fill="none" stroke="#111" stroke-width="6"/>
-          <rect x="22" y="120" width="18" height="18" fill="#111"/>
-          <path d="M62 16h12v12H62zm24 0h12v24H86zM62 40h12v12H62zM16 62h24v12H16zm36 0h12v24H52zm24 12h24v12H76zm36-12h12v24h-12zm24 12h12v12h-12zM62 96h12v12H62zm24 12h12v24H86zm24-12h24v12h-24zm12 24h24v12h-24zM62 132h12v16H62z" fill="#111"/>
-        </svg>
-        <div style="font-weight:800;font-size:16px" class="num">${fmt(S.topupAmt)}</div>
-        <div class="sm" style="color:#555">NMID: ID1026889044120 · a.n. OJOL Mitra Indonesia</div>
+        ${qrImg
+          ? `<img src="${qrImg}" alt="Kode QRIS DurianPay" style="width:220px;height:220px;border-radius:12px;border:1px solid #e2e8f0;background:#fff;padding:6px" />`
+          : `<div class="sm muted" style="padding:36px 0">Membuat kode QRIS...</div>`
+        }
+        <div style="font-weight:900;font-size:20px" class="num">${fmt(sess?.amount || S.topupAmt)}</div>
+        <div class="sm" style="color:#475569;text-align:center">
+          ${isLiveDp
+            ? 'Scan QR di atas lewat M-Banking / DANA / OVO / GoPay. Saldo OJOL Payment otomatis masuk setelah pembayaran terdeteksi.'
+            : 'Mode Sandbox: Pasang DURIANPAY_API_KEY di Vercel untuk menghasilkan QRIS asli yang bisa di-scan.'}
+        </div>
       </div>
-      <button class="btn green" data-act="confirm-topup-qris">${ic('check', 16)} Saya Sudah Bayar (Verifikasi)</button>
+      <button class="btn blue" data-act="check-durian-status">${ic('check', 16)} Cek Status Pembayaran Otomatis</button>
+      <button class="btn green" data-act="confirm-topup-qris">${ic('check', 16)} Konfirmasi Masuk Dompet (Simulasi Bayar)</button>
       <button class="btn ghost" data-act="back-topup-select">Ganti Nominal</button>`;
     }
-    return `<h3>Top Up Saldo via QRIS</h3>
-    <div class="sm muted">Pilih nominal pengisian saldo mitra:</div>
+    return `
+    <div class="between-h">
+      <h3>Top Up OJOL Payment</h3>
+      <span class="chip blue">DurianPay QRIS</span>
+    </div>
+    <div class="sm muted">Pilih nominal cepat atau ketik nominal top-up sendiri:</div>
     <div class="chips">${opts.map(v => `<button class="pick ${S.topupAmt === v ? 'on' : ''}" data-act="pick-topup" data-v="${v}">${fmt(v)}</button>`).join('')}</div>
-    <button class="btn" data-act="generate-qris">Buat Kode QRIS (${fmt(S.topupAmt)})</button>`;
+    <div class="field" style="margin-top:8px">
+      <label>Atau Ketik Nominal Sendiri (Min. Rp 1.500)</label>
+      <input class="inp num" id="custom-topup-amt" type="number" min="1500" step="500" value="${S.topupAmt}">
+    </div>
+    <button class="btn" data-act="generate-qris">Buat Kode QRIS DurianPay (${fmt(S.topupAmt)})</button>`;
   },
 
   tiers() {

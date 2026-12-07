@@ -250,6 +250,26 @@ export const S = {
   authLoading: false,
   uid: '',
   walletId: '',
+  motorType: 'Honda Supra X 125 FI',
+  kycStatus: 'MENUNGGU_VERIFIKASI',
+  kycProfile: {
+    namaKtp: '',
+    namaSim: '',
+    namaStnk: '',
+    nikKtp: '',
+    noSim: '',
+    noStnk: '',
+    fotoSimUrl: '',
+    fotoKtpUrl: '',
+    fotoStnkUrl: ''
+  },
+  withdrawHistory: [],
+  payoutConfig: {
+    payoutType: 'EWALLET',
+    providerName: 'DANA',
+    accountNumber: '',
+    accountHolder: ''
+  },
   activeTopupSession: null,
   destRouteInfo: null,
   danaNmid: 'ID0000000000000',
@@ -286,7 +306,7 @@ export const S = {
   phone: '0812-8890-4412',
   plate: 'B 4821 KXZ',
   rating: 4.9,
-  lifetimeOrders: 214,
+  lifetimeOrders: 0,
   onlineHours: 192,
   winRate: 78,
   rates: { bike: { take: 88, cancel: 3 }, food: { take: 84, cancel: 4 }, instant: { take: 86, cancel: 2 } },
@@ -300,12 +320,12 @@ export const S = {
     searahPulang: false
   },
   unread: 2,
-  saldo: 287500,
+  saldo: 0,
   settlementCashToday: 96500,
   settlementQrisToday: 188500,
   auditTrail: [],
   earnPeriod: 'today',
-  orders: 12,
+  orders: 0,
   earn: { tarif: 285000, bonus: 55500, tips: 18000, potongan: -12000 },
   bySvc: { hemat: 110000, standar: 70000, food: 98500, instant: 68000 },
   slots: [38500, 62000, 54500, 71000, 68500, 34000],
@@ -371,3 +391,27 @@ export const earnTotal = () => {
 };
 
 export const slotIdx = () => Math.max(0, Math.min(5, Math.floor((new Date().getHours() - 5) / 3)));
+
+
+export function resetAccountToAnggotaZero({ name, email, phone, plate, motorType, kycProfile }) {
+  S.saldo = 0;
+  S.orders = 0;
+  S.lifetimeOrders = 0;
+  S.onlineHours = 0;
+  S.winRate = 50;
+  S.earn = { tarif: 0, bonus: 0, potongan: 0 };
+  S.bySvc = { hemat: 0, standar: 0, food: 0, instant: 0 };
+  S.slots = [0, 0, 0, 0, 0, 0];
+  S.settlementQrisToday = 0;
+  S.settlementCashToday = 0;
+  if (name) S.name = name;
+  if (email) S.email = email;
+  if (phone) S.phone = phone;
+  if (plate) S.plate = plate.toUpperCase();
+  if (motorType) S.motorType = motorType;
+  if (kycProfile) {
+    S.kycProfile = { ...S.kycProfile, ...kycProfile };
+    const hasAllDocs = !!(S.kycProfile.fotoSimUrl && S.kycProfile.fotoKtpUrl && S.kycProfile.fotoStnkUrl);
+    S.kycStatus = hasAllDocs ? 'TERVERIFIKASI_DOKUMEN' : 'MENUNGGU_FOTO_DOKUMEN';
+  }
+}

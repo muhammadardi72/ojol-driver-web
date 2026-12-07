@@ -13,13 +13,14 @@ import {
   serverTimestamp
 } from 'firebase/firestore';
 import { db } from '../config/firebase.js';
-import { buildDynamicQrisPayload, verifyEmvcoCrc, APP_QRIS_CONFIG, requestDanaSnapDynamicQris } from './qrisService.js';
+import {
+  buildDynamicQrisPayload,
+  verifyEmvcoCrc,
+  APP_QRIS_CONFIG,
+  requestDurianPayDynamicQris,
+  generateScannableQrDataUrl
+} from './qrisService.js';
 
-/**
- * Dompet Terpadu ("OJOL Payment") disimpan di satu database Firestore terpusat (`ojol-driver-7a33a`),
- * BUKAN database terpisah di tiap aplikasi. Kunci dompet diikat ke akun login pengguna (`email` / `uid`),
- * sehingga top-up QRIS DANA atau saldo order yang masuk akan otomatis mengikuti akun pengguna yang login.
- */
 export function resolveUnifiedWalletId(email, uid = '') {
   if (email && email.includes('@')) {
     return 'w_' + email.trim().toLowerCase().replace(/[^a-z0-9]/g, '_');
@@ -28,7 +29,7 @@ export function resolveUnifiedWalletId(email, uid = '') {
   return 'w_ojol_unified_default';
 }
 
-export async function ensureUnifiedWalletDoc({ walletId, ownerName, ownerEmail, initialBalance = 287500 }) {
+export async function ensureUnifiedWalletDoc({ walletId, ownerName, ownerEmail, initialBalance = 0 }) {
   if (!walletId) return null;
   const ref = doc(db, 'wallets', walletId);
   try {
@@ -39,7 +40,6 @@ export async function ensureUnifiedWalletDoc({ walletId, ownerName, ownerEmail, 
         walletBrand: 'OJOL Payment',
         ownerName: ownerName || 'Mitra OJOL',
         ownerEmail: ownerEmail || '',
-        danaNmid: APP_QRIS_CONFIG.nmid,
         balance: initialBalance,
         status: 'ACTIVE',
         updatedAt: Date.now(),
@@ -86,20 +86,27 @@ export async function createUnifiedTopupQris({
   walletId,
   ownerName,
   ownerEmail = '',
+  ownerPhone = '',
   amount,
   sourceApp = 'driver',
   merchantName = APP_QRIS_CONFIG.merchantName,
   merchantCity = APP_QRIS_CONFIG.merchantCity,
   nmid = APP_QRIS_CONFIG.nmid
 }) {
-  const txId = 'DANAQR-' + Date.now().toString(36).toUpperCase();
-  const danaSnap = await requestDanaSnapDynamicQris({
+  const txId = 'DPQR-' + Date.now().toString(36).toUpperCase();
+  const dpRes = await requestDurianPayDynamicQris({
     amount,
-    partnerReferenceNo: txId,
+    orderRefId: txId,
+    customerName: ownerName,
+    customerEmail: ownerEmail,
+    customerMobile: ownerPhone,
     walletId
   });
-  const payload = (danaSnap && danaSnap.qrContent)
-    ? danaSnap.qrContent
+
+  const isRealDurian = Boolean(dpRes && dpRes.ok && dpRes.qrString);
+  const isReadyQr = true;
+  const payload = isRealDurian
+    ? dpRes.qrString
     : buildDynamicQrisPayload({
         amount,
         referenceId: txId,
@@ -108,20 +115,24 @@ export async function createUnifiedTopupQris({
         nmid
       });
 
+  const qrImageDataUrl = await generateScannableQrDataUrl(payload, 240);
+
   const session = {
     txId,
     walletId,
     ownerName,
     ownerEmail,
-    channel: (danaSnap && danaSnap.mode === 'DANA_SNAP_LIVE') ? 'DANA_SNAP_QRIS_MPM' : 'APP_OPEN_QRIS_DYNAMIC',
-    danaApiMode: danaSnap?.mode || 'LOCAL_FALLBACK',
-    nmid,
-    merchantName,
-    merchantCity,
+    channel: isRealDurian ? 'DURIANPAY_DYNAMIC_QRIS' : 'DURIANPAY_SANDBOX_QRIS',
+    durianMode: dpRes?.mode || 'DURIANPAY_SANDBOX_FALLBACK',
+    dpOrderId: dpRes?.dpOrderId || '',
+    paymentId: dpRes?.paymentId || '',
+    isRealScannable: isReadyQr,
+    isDurianLive: isRealDurian,
     crcValid: verifyEmvcoCrc(payload),
     sourceApp,
     amount: Number(amount),
     qrisPayload: payload,
+    qrImageDataUrl,
     status: 'PENDING',
     createdAt: Date.now()
   };
@@ -141,7 +152,7 @@ export async function confirmUnifiedTopupQris(txId, fallbackSession = null) {
     if (pSnap.exists()) session = pSnap.data();
   } catch (_) {}
 
-  if (!session) return null;
+  if (!session || session.status === 'PAID') return session;
   const wRef = doc(db, 'wallets', session.walletId);
 
   try {
@@ -151,7 +162,6 @@ export async function confirmUnifiedTopupQris(txId, fallbackSession = null) {
       tx.set(wRef, {
         walletId: session.walletId,
         walletBrand: 'OJOL Payment',
-        danaNmid: session.nmid || APP_QRIS_CONFIG.nmid,
         balance: curr + Number(session.amount),
         updatedAt: Date.now()
       }, { merge: true });
@@ -162,8 +172,8 @@ export async function confirmUnifiedTopupQris(txId, fallbackSession = null) {
       walletId: session.walletId,
       txId,
       direction: 'CREDIT',
-      category: 'TOPUP_APP_QRIS',
-      title: `Top Up OJOL Payment via QRIS Aplikasi (${session.nmid || APP_QRIS_CONFIG.nmid})`,
+      category: 'TOPUP_DURIANPAY_QRIS',
+      title: `Top Up OJOL Payment via QRIS DurianPay (${txId})`,
       amount: Number(session.amount),
       createdAt: Date.now(),
       serverTs: serverTimestamp()
@@ -225,4 +235,64 @@ export async function creditUnifiedWalletOnOrderComplete({ walletId, amount, txI
       serverTs: serverTimestamp()
     });
   } catch (_) {}
+}
+
+export async function requestWalletWithdrawal({
+  walletId,
+  ownerName,
+  channelType,
+  providerName,
+  accountNumber,
+  accountHolder,
+  amount
+}) {
+  const cleanAmt = Math.max(10000, Math.round(Number(amount) || 0));
+  const wRef = doc(db, 'wallets', walletId);
+  const wdId = 'WD-' + Date.now().toString(36).toUpperCase();
+
+  try {
+    const txRes = await runTransaction(db, async tx => {
+      const wDoc = await tx.get(wRef);
+      const curr = wDoc.exists() ? Number(wDoc.data().balance || 0) : 0;
+      if (curr < cleanAmt) {
+        return { ok: false, balance: curr, reason: 'Saldo tidak mencukupi untuk pencairan.' };
+      }
+      const nextBal = curr - cleanAmt;
+      tx.set(wRef, { balance: nextBal, updatedAt: Date.now() }, { merge: true });
+      return { ok: true, balance: nextBal };
+    });
+
+    if (!txRes.ok) return txRes;
+
+    const record = {
+      wdId,
+      walletId,
+      ownerName: ownerName || accountHolder || 'Mitra OJOL',
+      channelType,
+      providerName,
+      accountNumber,
+      accountHolder,
+      amount: cleanAmt,
+      status: 'DIPROSES_CAIR',
+      createdAt: Date.now()
+    };
+
+    try {
+      await setDoc(doc(db, 'withdrawals', wdId), { ...record, serverTs: serverTimestamp() });
+      await addDoc(collection(db, 'walletLedger'), {
+        walletId,
+        txId: wdId,
+        direction: 'DEBIT',
+        category: 'WITHDRAWAL',
+        title: `Cair ke ${providerName} (${accountNumber})`,
+        amount: cleanAmt,
+        createdAt: Date.now(),
+        serverTs: serverTimestamp()
+      });
+    } catch (_) {}
+
+    return { ok: true, balance: txRes.balance, record };
+  } catch (err) {
+    return { ok: false, reason: err?.message || 'Gagal memproses pencairan saldo.' };
+  }
 }

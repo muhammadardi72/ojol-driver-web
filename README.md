@@ -26,3 +26,10 @@ Tambahkan variabel berikut di **Vercel → Project Settings → Environment Vari
 - `DANA_CHANNEL_ID` = `95221`
 - `DANA_ORIGIN` = domain Vercel aplikasi Anda
 - `DANA_PRIVATE_KEY` = Private Key PEM (`-----BEGIN PRIVATE KEY-----...`) untuk penandatanganan `X-SIGNATURE`
+
+
+## Konfigurasi DurianPay QRIS Dinamis
+Aplikasi sudah dilengkapi serverless API `/api/durianpay-qris.js`, `/api/durianpay-status.js`, dan `/api/durianpay-webhook.js` serta renderer QR standar ISO (`qrcode`) agar QRIS bisa di-scan langsung dari M-Banking / E-Wallet.
+Tambahkan variabel berikut di **Vercel → Project Settings → Environment Variables**:
+- `DURIANPAY_API_KEY` = API Key dari Dashboard DurianPay (`dp_test_...` untuk Sandbox atau `dp_live_...` untuk Production)
+- `DURIANPAY_BASE_URL` = `https://api.durianpay.id/v1`
