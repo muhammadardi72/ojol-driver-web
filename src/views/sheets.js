@@ -242,8 +242,8 @@ export const SHEETS = {
       const isLiveDp = sess?.isRealScannable;
       return `
       <div class="between-h">
-        <h3>Scan QRIS DurianPay</h3>
-        <span class="chip ${isLiveDp ? 'ok' : 'sun'}">${isLiveDp ? 'QRIS DurianPay Aktif' : 'Sandbox Preview'}</span>
+        <h3>Scan QRIS Xendit</h3>
+        <span class="chip ${isLiveDp ? 'ok' : 'sun'}">${isLiveDp ? 'QRIS Xendit Aktif' : 'Sandbox Preview'}</span>
       </div>
       <div class="qris-box">
         <div class="between-h" style="width:100%">
@@ -258,17 +258,17 @@ export const SHEETS = {
         <div class="sm" style="color:#475569;text-align:center">
           ${isLiveDp
             ? 'Scan QR di atas lewat M-Banking / DANA / OVO / GoPay. Saldo OJOL Payment otomatis masuk setelah pembayaran terdeteksi.'
-            : 'Mode Sandbox: Pasang DURIANPAY_API_KEY di Vercel untuk menghasilkan QRIS asli yang bisa di-scan.'}
+            : 'Mode Sandbox: Pasang XENDIT_SECRET_KEY di Vercel untuk menghasilkan QRIS asli yang bisa di-scan.'}
         </div>
       </div>
-      <button class="btn blue" data-act="check-durian-status">${ic('check', 16)} Cek Status Pembayaran Otomatis</button>
+      <button class="btn blue" data-act="check-xendit-status">${ic('check', 16)} Cek Status Pembayaran Otomatis</button>
       <button class="btn green" data-act="confirm-topup-qris">${ic('check', 16)} Konfirmasi Masuk Dompet (Simulasi Bayar)</button>
       <button class="btn ghost" data-act="back-topup-select">Ganti Nominal</button>`;
     }
     return `
     <div class="between-h">
       <h3>Top Up OJOL Payment</h3>
-      <span class="chip blue">DurianPay QRIS</span>
+      <span class="chip blue">Xendit QRIS</span>
     </div>
     <div class="sm muted">Pilih nominal cepat atau ketik nominal top-up sendiri:</div>
     <div class="chips">${opts.map(v => `<button class="pick ${S.topupAmt === v ? 'on' : ''}" data-act="pick-topup" data-v="${v}">${fmt(v)}</button>`).join('')}</div>
@@ -276,7 +276,7 @@ export const SHEETS = {
       <label>Atau Ketik Nominal Sendiri (Min. Rp 1.500)</label>
       <input class="inp num" id="custom-topup-amt" type="number" min="1500" step="500" value="${S.topupAmt}">
     </div>
-    <button class="btn" data-act="generate-qris">Buat Kode QRIS DurianPay (${fmt(S.topupAmt)})</button>`;
+    <button class="btn" data-act="generate-qris">Buat Kode QRIS Xendit (${fmt(S.topupAmt)})</button>`;
   },
 
   tiers() {

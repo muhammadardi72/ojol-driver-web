@@ -27,9 +27,9 @@ Tambahkan variabel berikut di **Vercel → Project Settings → Environment Vari
 - `DANA_ORIGIN` = domain Vercel aplikasi Anda
 - `DANA_PRIVATE_KEY` = Private Key PEM (`-----BEGIN PRIVATE KEY-----...`) untuk penandatanganan `X-SIGNATURE`
 
-
-## Konfigurasi DurianPay QRIS Dinamis
-Aplikasi sudah dilengkapi serverless API `/api/durianpay-qris.js`, `/api/durianpay-status.js`, dan `/api/durianpay-webhook.js` serta renderer QR standar ISO (`qrcode`) agar QRIS bisa di-scan langsung dari M-Banking / E-Wallet.
+## Konfigurasi Xendit QRIS Dinamis & Pencairan (Payouts)
+Endpoint serverless sudah tersedia di `/api/xendit-qris.js`, `/api/xendit-status.js`, `/api/xendit-payout.js`, dan `/api/xendit-webhook.js`.
 Tambahkan variabel berikut di **Vercel → Project Settings → Environment Variables**:
-- `DURIANPAY_API_KEY` = API Key dari Dashboard DurianPay (`dp_test_...` untuk Sandbox atau `dp_live_...` untuk Production)
-- `DURIANPAY_BASE_URL` = `https://api.durianpay.id/v1`
+- `XENDIT_SECRET_KEY` = Secret API Key dari Dashboard Xendit (`xnd_development_...` atau `xnd_production_...`)
+- `XENDIT_BASE_URL` = `https://api.xendit.co`
+- `XENDIT_CALLBACK_TOKEN` = Webhook Verification Token dari Dashboard Xendit (opsional)

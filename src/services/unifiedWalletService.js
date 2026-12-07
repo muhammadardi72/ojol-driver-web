@@ -17,7 +17,7 @@ import {
   buildDynamicQrisPayload,
   verifyEmvcoCrc,
   APP_QRIS_CONFIG,
-  requestDurianPayDynamicQris,
+  requestXenditDynamicQris,
   generateScannableQrDataUrl
 } from './qrisService.js';
 
@@ -93,8 +93,8 @@ export async function createUnifiedTopupQris({
   merchantCity = APP_QRIS_CONFIG.merchantCity,
   nmid = APP_QRIS_CONFIG.nmid
 }) {
-  const txId = 'DPQR-' + Date.now().toString(36).toUpperCase();
-  const dpRes = await requestDurianPayDynamicQris({
+  const txId = 'XNDQR-' + Date.now().toString(36).toUpperCase();
+  const dpRes = await requestXenditDynamicQris({
     amount,
     orderRefId: txId,
     customerName: ownerName,
@@ -122,12 +122,11 @@ export async function createUnifiedTopupQris({
     walletId,
     ownerName,
     ownerEmail,
-    channel: isRealDurian ? 'DURIANPAY_DYNAMIC_QRIS' : 'DURIANPAY_SANDBOX_QRIS',
-    durianMode: dpRes?.mode || 'DURIANPAY_SANDBOX_FALLBACK',
-    dpOrderId: dpRes?.dpOrderId || '',
-    paymentId: dpRes?.paymentId || '',
+    channel: isRealXendit ? 'XENDIT_DYNAMIC_QRIS' : 'XENDIT_READY_QRIS',
+    xenditMode: xndRes?.mode || 'XENDIT_READY_NO_KEY',
+    qrId: xndRes?.qrId || '',
     isRealScannable: isReadyQr,
-    isDurianLive: isRealDurian,
+    isXenditLive: isRealXendit,
     crcValid: verifyEmvcoCrc(payload),
     sourceApp,
     amount: Number(amount),
@@ -173,7 +172,7 @@ export async function confirmUnifiedTopupQris(txId, fallbackSession = null) {
       txId,
       direction: 'CREDIT',
       category: 'TOPUP_DURIANPAY_QRIS',
-      title: `Top Up OJOL Payment via QRIS DurianPay (${txId})`,
+      title: `Top Up OJOL Payment via QRIS Xendit (${txId})`,
       amount: Number(session.amount),
       createdAt: Date.now(),
       serverTs: serverTimestamp()
@@ -278,6 +277,15 @@ export async function requestWalletWithdrawal({
     };
 
     try {
+      const xndPayout = await requestXenditPayout({
+        providerName,
+        accountNumber,
+        accountHolder,
+        amount: cleanAmt,
+        walletId
+      });
+      if (xndPayout?.payoutId) record.xenditPayoutId = xndPayout.payoutId;
+      if (xndPayout?.mode) record.xenditMode = xndPayout.mode;
       await setDoc(doc(db, 'withdrawals', wdId), { ...record, serverTs: serverTimestamp() });
       await addDoc(collection(db, 'walletLedger'), {
         walletId,

@@ -862,11 +862,11 @@ const ACTIONS = {
     const customInput = Number($('#custom-topup-amt')?.value || 0);
     if (customInput >= 1500) S.topupAmt = Math.round(customInput);
     if (S.topupAmt < 1500) {
-      toast('Minimal nominal QRIS DurianPay adalah Rp 1.500');
+      toast('Minimal nominal QRIS Xendit adalah Rp 1.500');
       return;
     }
 
-    toast('Menghubungkan ke DurianPay & membuat kode QRIS...');
+    toast('Menghubungkan ke Xendit & membuat kode QRIS...');
     const wId = resolveUnifiedWalletId(S.email, S.uid);
     const session = await createUnifiedTopupQris({
       walletId: wId,
@@ -891,10 +891,10 @@ const ACTIONS = {
       S.qrisSeconds = Math.max(0, S.qrisSeconds - 1);
 
       // Auto-poll DurianPay status every 4 seconds when real paymentId/dpOrderId exists
-      if (S.qrisSeconds % 4 === 0 && (session.paymentId || session.dpOrderId)) {
-        const st = await checkDurianPayQrisStatus({
-          paymentId: session.paymentId,
-          dpOrderId: session.dpOrderId
+      if (S.qrisSeconds % 4 === 0 && (session.qrId || session.txId)) {
+        const st = await checkXenditQrisStatus({
+          qrId: session.qrId,
+          referenceId: session.txId
         });
         if (st && st.paid) {
           clearInterval(qrisTimer);
@@ -905,15 +905,15 @@ const ACTIONS = {
       openSheet('topup');
     }, 1000);
   },
-  'check-durian-status': async () => {
+  'check-xendit-status': async () => {
     const sess = S.activeTopupSession;
     if (!sess) return;
-    if (!sess.paymentId && !sess.dpOrderId) {
-      toast('Mode Sandbox aktif (belum ada DURIANPAY_API_KEY live). Gunakan tombol Konfirmasi Masuk Dompet untuk uji saldo.');
+    if (!sess.qrId) {
+      toast('Mode Sandbox aktif (belum ada XENDIT_SECRET_KEY live). Gunakan tombol Konfirmasi Masuk Dompet untuk uji saldo.');
       return;
     }
-    toast('Mengecek status pembayaran ke DurianPay...');
-    const st = await checkDurianPayQrisStatus({
+    toast('Mengecek status pembayaran ke Xendit...');
+    const st = await checkXenditQrisStatus({
       paymentId: sess.paymentId,
       dpOrderId: sess.dpOrderId
     });
@@ -921,7 +921,7 @@ const ACTIONS = {
       if (qrisTimer) clearInterval(qrisTimer);
       await finalizePaidQrisTopup(sess);
     } else {
-      toast(`Status DurianPay saat ini: ${st?.status || 'MENUNGGU PEMBAYARAN'}`);
+      toast(`Status Xendit saat ini: ${st?.status || 'MENUNGGU PEMBAYARAN'}`);
     }
   },
   'back-topup-select': () => {

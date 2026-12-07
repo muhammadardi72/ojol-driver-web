@@ -87,14 +87,7 @@ export async function generateScannableQrDataUrl(qrPayload, width = 240) {
   return renderQrCodeDataUrl(qrPayload, width);
 }
 
-export async function requestDurianPayDynamicQris({
-  amount,
-  orderRefId,
-  customerName,
-  customerEmail,
-  customerMobile,
-  walletId
-}) {
+) {
   try {
     const resp = await fetch('/api/durianpay-qris', {
       method: 'POST',
@@ -115,15 +108,55 @@ export async function requestDurianPayDynamicQris({
   }
 }
 
-export async function checkDurianPayQrisStatus({ paymentId, dpOrderId }) {
+export async function requestXenditDynamicQris({ amount, referenceId, walletId }) {
+  try {
+    const resp = await fetch('/api/xendit-qris', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount, referenceId, walletId })
+    });
+    if (!resp.ok) return null;
+    return await resp.json();
+  } catch (_) {
+    return null;
+  }
+}
+
+export async function checkXenditQrisStatus({ qrId, referenceId }) {
   try {
     const qs = new URLSearchParams();
-    if (paymentId) qs.set('paymentId', paymentId);
-    if (dpOrderId) qs.set('dpOrderId', dpOrderId);
-    const resp = await fetch(`/api/durianpay-status?${qs.toString()}`);
+    if (qrId) qs.set('qrId', qrId);
+    if (referenceId) qs.set('referenceId', referenceId);
+    const resp = await fetch(`/api/xendit-status?${qs.toString()}`);
     if (!resp.ok) return { paid: false };
     return await resp.json();
   } catch (_) {
     return { paid: false };
+  }
+}
+
+export async function requestXenditPayout({
+  providerName,
+  accountNumber,
+  accountHolder,
+  amount,
+  walletId
+}) {
+  try {
+    const resp = await fetch('/api/xendit-payout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        providerName,
+        accountNumber,
+        accountHolder,
+        amount,
+        walletId
+      })
+    });
+    if (!resp.ok) return null;
+    return await resp.json();
+  } catch (_) {
+    return null;
   }
 }

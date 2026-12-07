@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ojol-driver-v18-ready-instant';
+const CACHE_NAME = 'ojol-driver-v19-xendit-qris-payout';
 const SHELL_ASSETS = ['./', './index.html', './manifest.webmanifest'];
 
 self.addEventListener('install', event => {
