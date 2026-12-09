@@ -4,25 +4,25 @@ import { ic } from './icons.js';
 
 export const SHEETS = {
 
-  'amap-config'() {
+  'fair-charter'() {
     return `
       <div class="between-h">
-        <h3>Pengaturan AMap (AutoNavi)</h3>
-        <span class="chip blue">Jabodetabek</span>
+        <h3>Piagam Keadilan Ekosistem</h3>
+        <span class="chip ok">95%+ Hak Mitra</span>
       </div>
-      <div class="sm muted">AMap JS API Key & Security Code untuk peta HD dan navigasi belokan.</div>
-      <div class="field" style="margin-top:8px">
-        <label>AMap API Key</label>
-        <input class="inp" id="amap-key-input" type="text" value="${S.amapKey || ''}">
+      <div class="hero-stop-card">
+        <b>1. Potongan Platform Maksimal 5% (Bukan 20%–30%)</b>
+        <div class="sm muted">95% hingga 97,5% tarif perjalanan langsung menjadi hak mitra. Tip pelanggan 100% milik mitra tanpa potongan sepeser pun.</div>
       </div>
-      <div class="field">
-        <label>Security JS Code</label>
-        <input class="inp" id="amap-sec-input" type="text" value="${S.amapSecurityJsCode || ''}">
+      <div class="hero-stop-card">
+        <b>2. Bebas Tolak Order Tanpa Penalti & Tanpa Anyep Buatan</b>
+        <div class="sm muted">Mitra punya kendali penuh memilih jarak dan layanan. Tidak ada penurunan prioritas atau hukuman algoritma karena menolak order yang tidak sesuai.</div>
       </div>
-      <div class="row" style="gap:8px">
-        <button class="btn" style="flex:2" data-act="save-amap-config">Simpan & Aktifkan AMap</button>
-        <button class="btn ghost" style="flex:1" data-act="close">Tutup</button>
+      <div class="hero-stop-card">
+        <b>3. Bukti Foto & Audit Trail Anti-Manipulasi</b>
+        <div class="sm muted">Setiap serah terima makanan/barang tercatat dengan stempel waktu, koordinat, dan kode acak agar mitra terlindungi dari klaim sepihak.</div>
       </div>
+      <button class="btn" data-act="close">Mengerti & Lanjutkan</button>
     `;
   },
 
@@ -63,7 +63,7 @@ export const SHEETS = {
     const inc = S.incomingOrder;
     if (!inc) return '<h3>Tidak ada order masuk</h3>';
     const isCash = inc.payFixed === 'cash';
-    const net = inc.fare + inc.bonus - computeEffectiveFee(inc.fee);
+    const net = inc.fare + inc.bonus - computeEffectiveFee(inc.fee, inc.fare);
     const firstLabel = inc.isMulti ? inc.waypoints[0].senderName : inc.f[0];
     const firstAddr = inc.isMulti ? inc.waypoints[0].addr : inc.f[1];
     const isChained = Boolean(S.order && S.order.status !== 'done');
@@ -251,7 +251,7 @@ export const SHEETS = {
           <span class="chip sun num">Batas ${mm}:${ss}</span>
         </div>
         ${qrImg
-          ? `<img src="${qrImg}" alt="Kode QRIS DurianPay" style="width:220px;height:220px;border-radius:12px;border:1px solid #e2e8f0;background:#fff;padding:6px" />`
+          ? `<img src="${qrImg}" alt="Kode QRIS Xendit" style="width:220px;height:220px;border-radius:12px;border:1px solid #e2e8f0;background:#fff;padding:6px" />`
           : `<div class="sm muted" style="padding:36px 0">Membuat kode QRIS...</div>`
         }
         <div style="font-weight:900;font-size:20px" class="num">${fmt(sess?.amount || S.topupAmt)}</div>

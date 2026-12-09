@@ -1,53 +1,73 @@
 import { S, fmt } from '../state/store.js';
-import { ic } from './icons.js';
+import { hdr, ic } from './icons.js';
 
 export function renderWalletView() {
-  const recentWd = (S.withdrawHistory || []).slice(0, 3);
-  return `
-  <div class="page">
-    <div class="card hero-bal">
-      <div class="row" style="justify-content:space-between">
-        <span class="sm" style="opacity:.85">Dompet OJOL Payment · ${S.name}</span>
-        <span class="chip" style="background:rgba(255,255,255,.18);color:#fff;font-size:10px">${S.kycStatus || 'ANGGOTA'}</span>
+  const payout = S.payoutConfig || { payoutType: 'EWALLET', providerName: 'DANA', accountNumber: '', accountHolder: S.name };
+  const destLabel = payout.accountNumber
+    ? `${payout.providerName} · ${payout.accountNumber}`
+    : 'Belum diatur (pilih saat pencairan)';
+
+  return hdr('Dompet OJOL Payment') + `
+  <div class="body pad">
+    <div class="glass-wallet-hero" style="margin-bottom:12px">
+      <div class="between-h" style="margin-bottom:8px">
+        <div>
+          <div class="sm" style="opacity:0.82;font-weight:700">SALDO BERSIH MITRA (95%+ HAK PENUH)</div>
+          <div style="font-size:26px;font-weight:900;letter-spacing:-0.02em" class="num">${fmt(S.saldo)}</div>
+        </div>
+        <span class="chip ok">QRIS & Cair Langsung</span>
       </div>
-      <div class="amt num" id="wallet-bal-val">${fmt(S.saldo)}</div>
-      <div class="row" style="gap:8px;margin-top:12px">
-        <button class="btn" style="flex:1;background:#fff;color:var(--brand)" data-act="open-topup">
-          ${ic('plus', 15)} Top Up QRIS
-        </button>
-        <button class="btn" style="flex:1;background:rgba(15,23,42,.32);color:#fff;border:1px solid rgba(255,255,255,.28)" data-act="open-withdraw">
-          ${ic('wallet', 15)} Cairkan ATM / E-Wallet
-        </button>
+      <div class="sm" style="margin-bottom:12px;opacity:0.88">
+        Tujuan Cair Konsisten: <b>${destLabel}</b>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <button class="btn" data-act="open-topup">${ic('plus', 15)} Top Up QRIS</button>
+        <button class="btn ghost" data-act="open-withdraw">${ic('wallet', 15)} Cairkan Dana</button>
       </div>
     </div>
 
-    <div class="card">
-      <div class="between-h"><b>Rekening & E-Wallet Pencairan</b><span class="chip ok">Siap Cair</span></div>
-      <div class="sm muted" style="margin-top:4px">
-        Tarik saldo ke rekening ATM/Bank (<b>BCA, BRI, Mandiri, BNI</b>) atau E-Wallet (<b>DANA, OVO, GoPay</b>).
-      </div>
-      ${recentWd.length ? `
-        <div style="margin-top:10px;display:flex;flex-direction:column;gap:6px">
-          ${recentWd.map(w => `
-            <div class="li" style="padding:6px 0">
-              <span class="chip blue">${w.providerName}</span>
-              <span class="t"><b>${w.accountNumber}</b> · ${w.accountHolder}</span>
-              <span class="chip ok num">-${fmt(w.amount)}</span>
-            </div>
-          `).join('')}
-        </div>
-      ` : ''}
+    <div class="glass-menu-strip" style="margin-bottom:12px">
+      <button class="glass-menu-btn" data-act="open-topup">
+        ${ic('ticket', 18)}
+        <span>QRIS Isi</span>
+      </button>
+      <button class="glass-menu-btn" data-act="open-withdraw">
+        ${ic('wallet', 18)}
+        <span>Ke DANA</span>
+      </button>
+      <button class="glass-menu-btn" data-act="open-withdraw">
+        ${ic('layers', 18)}
+        <span>ATM / BPD</span>
+      </button>
+      <button class="glass-menu-btn" data-act="sheet" data-v="tiers">
+        ${ic('star', 18)}
+        <span>Golongan</span>
+      </button>
     </div>
 
-    <div class="card">
-      <div class="between-h"><b>Mutasi Dompet Terbaru</b><span class="chip">${S.tx.length} catatan</span></div>
-      ${S.tx.length ? S.tx.map(t => `
-        <div class="li">
-          <span class="chip ${t.d === 'in' ? 'ok' : 'err'}">${t.d === 'in' ? 'MASUK' : 'KELUAR'}</span>
-          <span class="t"><b>${t.t}</b><br><span class="sm muted">${t.tm}</span></span>
-          <b class="num" style="color:${t.d === 'in' ? 'var(--ok)' : 'var(--err)'}">${t.d === 'in' ? '+' : '−'}${fmt(t.a)}</b>
-        </div>
-      `).join('') : '<div class="sm muted" style="padding:12px 0;text-align:center">Belum ada mutasi saldo. Mulai dari Rp 0.</div>'}
+    <div class="card" style="padding:12px">
+      <div class="between-h" style="margin-bottom:8px">
+        <b>Mutasi Dompet Transparan</b>
+        <span class="chip blue">${(S.tx || []).length} Transaksi</span>
+      </div>
+      ${(S.tx || []).length
+        ? (S.tx || []).slice(0, 12).map(item => {
+            const isOut = item.d === 'out' || Number(item.a) < 0;
+            const timeLabel = item.tm || (typeof item.d === 'string' && item.d !== 'out' && item.d !== 'in' ? item.d : 'Hari ini');
+            return `
+              <div class="between-h" style="padding:8px 0;border-bottom:1px solid rgba(148,163,184,0.18)">
+                <div>
+                  <div style="font-weight:700;font-size:13px">${item.t || 'Transaksi'}</div>
+                  <div class="sm muted">${timeLabel}</div>
+                </div>
+                <div class="num" style="font-weight:800;color:${isOut ? '#EF4444' : '#10B981'}">
+                  ${isOut ? '−' : '+'}${fmt(Math.abs(Number(item.a || 0)))}
+                </div>
+              </div>
+            `;
+          }).join('')
+        : `<div class="sm muted" style="padding:12px 0">Belum ada mutasi transaksi. Gunakan Top Up QRIS atau selesaikan order untuk melihat mutasi masuk.</div>`
+      }
     </div>
   </div>`;
 }

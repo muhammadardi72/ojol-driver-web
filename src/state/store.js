@@ -22,10 +22,10 @@ export function generateUniqueCode(prefix = 'OF') {
 }
 
 export const TIERS = [
-  { name: 'Anggota', minOrders: 0, minHours: 0, minWin: 50, feeDiscountPct: 0, bonusText: 'Bonus sambutan +2% tarif dasar & akses antrean standar' },
-  { name: 'Pengelana', minOrders: 150, minHours: 170, minWin: 65, feeDiscountPct: 10, bonusText: 'Diskon potongan aplikasi 10% + insentif harian +Rp 25.000' },
-  { name: 'Kesatria', minOrders: 450, minHours: 480, minWin: 75, feeDiscountPct: 20, bonusText: 'Diskon potongan aplikasi 20% + bonus mingguan Rp 150.000' },
-  { name: 'Panglima', minOrders: 1000, minHours: 1050, minWin: 85, feeDiscountPct: 30, bonusText: 'Diskon potongan aplikasi 30% + bonus bulanan Rp 500.000' }
+  { name: 'Anggota', minOrders: 0, minHours: 0, minWin: 0, feeDiscountPct: 0, maxPlatformPct: 5.0, bonusText: '95% Tarif Utuh untuk Mitra · Potongan Platform Maks. 5% · 0% Penalti Tolak Order' },
+  { name: 'Pengelana', minOrders: 150, minHours: 170, minWin: 0, feeDiscountPct: 20, maxPlatformPct: 4.0, bonusText: '96% Tarif Utuh untuk Mitra · Potongan Platform 4% + Insentif Harian Rp 25.000' },
+  { name: 'Kesatria', minOrders: 450, minHours: 480, minWin: 0, feeDiscountPct: 35, maxPlatformPct: 3.25, bonusText: '96,75% Tarif Utuh untuk Mitra · Potongan Platform 3,25% + Dana Sehat Mingguan' },
+  { name: 'Panglima', minOrders: 1000, minHours: 1050, minWin: 0, feeDiscountPct: 50, maxPlatformPct: 2.5, bonusText: '97,5% Tarif Utuh untuk Mitra · Potongan Platform 2,5% + Bagi Hasil Koperasi' }
 ];
 
 export const SVC = {
@@ -281,10 +281,8 @@ export const S = {
   authProvider: 'Firebase Auth',
   screen: 'beranda',
   theme: 'auto',
-  mapStyle: 'amap-normal',
-  mapEngine: 'amap',
-  amapKey: '2f52147cc8783767e35af29bf9eed6fe',
-  amapSecurityJsCode: '2941d23d7d90478e2bce2d3d1fa4f4b8',
+  mapStyle: 'osm-clean',
+  mapEngine: 'osm-leaflet',
   gpsStreet: 'Jl. Raya Lenteng Agung, Jagakarsa',
   gpsAccuracyM: 12,
   gpsLiveActive: false,
@@ -307,7 +305,7 @@ export const S = {
   plate: 'B 4821 KXZ',
   rating: 4.9,
   lifetimeOrders: 0,
-  onlineHours: 192,
+  onlineHours: 0,
   winRate: 78,
   rates: { bike: { take: 88, cancel: 3 }, food: { take: 84, cancel: 4 }, instant: { take: 86, cancel: 2 } },
   radiusKm: 10,
@@ -377,12 +375,17 @@ export function getNextTier() {
   return TIERS[idx + 1] || null;
 }
 
-export function computeEffectiveFee(rawFee) {
+export function computeEffectiveFee(rawFee, grossFare = 0) {
   const tier = getCurrentTier();
   const tierDiscount = tier.feeDiscountPct || 0;
   const smartDiscount = S.smartTools.hematKomisi ? 10 : 0;
-  const totalDiscountPct = Math.min(45, tierDiscount + smartDiscount);
-  return Math.max(0, Math.round(rawFee * (1 - totalDiscountPct / 100)));
+  const totalDiscountPct = Math.min(50, tierDiscount + smartDiscount);
+  const discounted = Math.max(0, Math.round(rawFee * (1 - totalDiscountPct / 100)));
+  if (grossFare > 0) {
+    const hardCap5Pct = Math.round(grossFare * ((tier.maxPlatformPct || 5) / 100));
+    return Math.min(discounted, hardCap5Pct);
+  }
+  return discounted;
 }
 
 export const earnTotal = () => {

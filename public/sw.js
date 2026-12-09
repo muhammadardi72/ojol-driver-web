@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ojol-driver-v19-xendit-qris-payout';
+const CACHE_NAME = 'ojol-adil-v22-zero-api';
 const SHELL_ASSETS = ['./', './index.html', './manifest.webmanifest'];
 
 self.addEventListener('install', event => {

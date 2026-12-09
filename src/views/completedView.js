@@ -5,7 +5,7 @@ import { hdr, ic } from './icons.js';
 export function renderCompletedView() {
   const o = S.order;
   if (!o) return '';
-  const effFee = computeEffectiveFee(o.fee);
+  const effFee = computeEffectiveFee(o.fee, o.fare);
   const net = o.fare + o.bonus - effFee;
   const isCash = o.payFixed === 'cash';
   const nextChained = getChainedOrders()[0] || null;

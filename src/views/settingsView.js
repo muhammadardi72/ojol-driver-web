@@ -31,7 +31,7 @@ export function renderSettingsView() {
           <small class="muted">Golongan Mitra</small>
           <div style="font-size:15px;font-weight:800;color:var(--brand)">${tier.name} ${nextTier ? `→ ${nextTier.name}` : '(Puncak)'}</div>
         </div>
-        <button class="btn sm ghost" data-act="sheet" data-v="tiers">Detail Tingkat</button>
+        <div class="row" style="gap:6px"><button class="btn sm ghost" data-act="sheet" data-v="fair-charter">Piagam Adil</button><button class="btn sm ghost" data-act="sheet" data-v="tiers">Detail Tingkat</button></div>
       </div>
       <div style="margin-top:8px">
         <div class="between-h sm"><span>Order Selesai</span><b>${S.lifetimeOrders}${nextTier ? ` / ${nextTier.minOrders}` : ''}</b></div>

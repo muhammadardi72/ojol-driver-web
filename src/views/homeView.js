@@ -18,10 +18,13 @@ export function renderHomeView() {
         <span class="avatar">${S.name.slice(0, 2).toUpperCase()}</span>
         <span class="who-t">
           <strong>${S.name.split(' ')[0]} · ${S.plate}</strong>
-          <span><span style="color:var(--sun)">${ic('star', 10)}</span> ${rt(S.rating)} · ${tier.name}</span>
+          <span><span style="color:var(--sun)">${ic('star', 10)}</span> ${rt(S.rating)} · ${tier.name} (95%+ Hak Mitra)</span>
         </span>
       </button>
       <div class="top-right-btns">
+        <button class="hud-btn glass-box" data-act="go" data-v="pelanggan" title="Radar Simulasi Order Pelanggan" aria-label="Order Uji">
+          ${ic('plus', 17)}
+        </button>
         <button class="hud-btn glass-box ${S.pop === 'mapstyle' ? 'on' : ''}" data-act="pop" data-v="mapstyle" aria-label="Gaya Peta">
           ${ic('globe', 17)}
         </button>
@@ -37,14 +40,14 @@ export function renderHomeView() {
     </div>
 
     <div class="gps-pill glass-box">
-      <span style="width:7px;height:7px;border-radius:50%;background:${S.online ? '#28CD41' : '#FF3B30'}"></span>
-      <span>${S.gpsStreet} · ${S.networkOnline ? (S.dispatchConnected ? 'Firestore Live' : 'Radar Siaga') : `Offline (${S.pendingSyncCount} antre)`}</span>
+      <span style="width:7px;height:7px;border-radius:50%;background:${S.online ? '#10B981' : '#EF4444'}"></span>
+      <span>${S.gpsStreet} · ${S.networkOnline ? 'Peta Bebas-API & Radar Adil Aktif' : `Mode Offline (${S.pendingSyncCount} antre)`}</span>
     </div>
 
     <div class="left-bottom-icons">
-      <button class="ico-only glass-box ${S.online ? 'on' : ''}" data-act="online" title="ON/OFF">${ic('power', 17)}</button>
-      <button class="ico-only glass-box ${S.auto ? 'sun' : ''}" data-act="auto" title="Auto Order">${ic('bolt', 17)}</button>
-      <button class="ico-only glass-box ${S.heat ? 'heat' : ''}" data-act="heat" title="Heatmap">${ic('flame', 17)}</button>
+      <button class="ico-only glass-box ${S.online ? 'on' : ''}" data-act="online" title="ON/OFF Terima Order">${ic('power', 17)}</button>
+      <button class="ico-only glass-box ${S.auto ? 'sun' : ''}" data-act="auto" title="Uji Auto Order (3 Layanan)">${ic('bolt', 17)}</button>
+      <button class="ico-only glass-box ${S.heat ? 'heat' : ''}" data-act="heat" title="Zona Permintaan Tinggi">${ic('flame', 17)}</button>
     </div>
 
     <div class="right-zoom-stack">
@@ -66,9 +69,10 @@ export function renderHomeView() {
     ${S.pop === 'mapstyle' ? `
       <div class="popbg" data-act="popclose"></div>
       <div class="pop-panel glass-box">
-        <div class="between-h"><b>Gaya Peta</b><span class="chip ok">HD</span></div>
+        <div class="between-h"><b>Gaya Peta (Tanpa API Key)</b><span class="chip ok">Gratis 100%</span></div>
         <div class="chips" style="margin-top:8px">
-          <button class="pick ${S.mapStyle === 'esri-street' ? 'on' : ''}" data-act="set-mapstyle" data-v="esri-street">Jalan & Kota</button>
+          <button class="pick ${S.mapStyle === 'osm-clean' ? 'on' : ''}" data-act="set-mapstyle" data-v="osm-clean">OSM Standar</button>
+          <button class="pick ${S.mapStyle === 'esri-street' ? 'on' : ''}" data-act="set-mapstyle" data-v="esri-street">Kota HD</button>
           <button class="pick ${S.mapStyle === 'esri-topo' ? 'on' : ''}" data-act="set-mapstyle" data-v="esri-topo">Topografi</button>
         </div>
       </div>

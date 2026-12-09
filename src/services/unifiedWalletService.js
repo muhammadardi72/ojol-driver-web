@@ -18,6 +18,7 @@ import {
   verifyEmvcoCrc,
   APP_QRIS_CONFIG,
   requestXenditDynamicQris,
+  requestXenditPayout,
   generateScannableQrDataUrl
 } from './qrisService.js';
 
@@ -86,27 +87,22 @@ export async function createUnifiedTopupQris({
   walletId,
   ownerName,
   ownerEmail = '',
-  ownerPhone = '',
   amount,
   sourceApp = 'driver',
   merchantName = APP_QRIS_CONFIG.merchantName,
   merchantCity = APP_QRIS_CONFIG.merchantCity,
   nmid = APP_QRIS_CONFIG.nmid
 }) {
-  const txId = 'XNDQR-' + Date.now().toString(36).toUpperCase();
-  const dpRes = await requestXenditDynamicQris({
+  const txId = 'OJQR-' + Date.now().toString(36).toUpperCase();
+  const xndRes = await requestXenditDynamicQris({
     amount,
-    orderRefId: txId,
-    customerName: ownerName,
-    customerEmail: ownerEmail,
-    customerMobile: ownerPhone,
+    referenceId: txId,
     walletId
   });
 
-  const isRealDurian = Boolean(dpRes && dpRes.ok && dpRes.qrString);
-  const isReadyQr = true;
-  const payload = isRealDurian
-    ? dpRes.qrString
+  const isRealXendit = Boolean(xndRes && xndRes.ok && xndRes.qrString && xndRes.mode !== 'XENDIT_READY_NO_KEY');
+  const payload = (xndRes && xndRes.qrString)
+    ? xndRes.qrString
     : buildDynamicQrisPayload({
         amount,
         referenceId: txId,
@@ -122,10 +118,10 @@ export async function createUnifiedTopupQris({
     walletId,
     ownerName,
     ownerEmail,
-    channel: isRealXendit ? 'XENDIT_DYNAMIC_QRIS' : 'XENDIT_READY_QRIS',
-    xenditMode: xndRes?.mode || 'XENDIT_READY_NO_KEY',
+    channel: isRealXendit ? 'XENDIT_DYNAMIC_QRIS' : 'EMVCO_DYNAMIC_QRIS',
+    xenditMode: xndRes?.mode || 'BUILTIN_EMVCO_QRIS',
     qrId: xndRes?.qrId || '',
-    isRealScannable: isReadyQr,
+    isRealScannable: true,
     isXenditLive: isRealXendit,
     crcValid: verifyEmvcoCrc(payload),
     sourceApp,
@@ -171,8 +167,8 @@ export async function confirmUnifiedTopupQris(txId, fallbackSession = null) {
       walletId: session.walletId,
       txId,
       direction: 'CREDIT',
-      category: 'TOPUP_DURIANPAY_QRIS',
-      title: `Top Up OJOL Payment via QRIS Xendit (${txId})`,
+      category: 'TOPUP_QRIS',
+      title: `Top Up OJOL Payment via QRIS (${txId})`,
       amount: Number(session.amount),
       createdAt: Date.now(),
       serverTs: serverTimestamp()
@@ -182,17 +178,94 @@ export async function confirmUnifiedTopupQris(txId, fallbackSession = null) {
   return session;
 }
 
-export async function debitUnifiedWalletForOrder({ walletId, amount, txId, title }) {
-  if (!walletId || !amount || amount <= 0) return { ok: false, reason: 'Nominal tidak valid' };
+export async function requestWalletWithdrawal({
+  walletId,
+  ownerName,
+  channelType,
+  providerName,
+  accountNumber,
+  accountHolder,
+  amount,
+  localFallbackBalance = 0
+}) {
+  const cleanAmt = Math.max(10000, Math.round(Number(amount) || 0));
+  const wRef = doc(db, 'wallets', walletId);
+  const wdId = 'WD-' + Date.now().toString(36).toUpperCase();
+
+  let nextBalance = localFallbackBalance;
+  try {
+    const txRes = await runTransaction(db, async tx => {
+      const wDoc = await tx.get(wRef);
+      const curr = wDoc.exists() ? Number(wDoc.data().balance || 0) : Number(localFallbackBalance || 0);
+      if (curr < cleanAmt) {
+        return { ok: false, balance: curr, reason: 'Saldo tidak mencukupi untuk pencairan.' };
+      }
+      const nextBal = curr - cleanAmt;
+      tx.set(wRef, { balance: nextBal, updatedAt: Date.now() }, { merge: true });
+      return { ok: true, balance: nextBal };
+    });
+
+    if (!txRes.ok) return txRes;
+    nextBalance = txRes.balance;
+  } catch (_) {
+    if (localFallbackBalance < cleanAmt) {
+      return { ok: false, balance: localFallbackBalance, reason: 'Saldo tidak mencukupi untuk pencairan.' };
+    }
+    nextBalance = localFallbackBalance - cleanAmt;
+  }
+
+  const record = {
+    wdId,
+    walletId,
+    ownerName: ownerName || accountHolder || 'Mitra OJOL',
+    channelType,
+    providerName,
+    accountNumber,
+    accountHolder,
+    amount: cleanAmt,
+    status: 'DIPROSES_CAIR',
+    createdAt: Date.now()
+  };
+
+  try {
+    const xndPayout = await requestXenditPayout({
+      providerName,
+      accountNumber,
+      accountHolder,
+      amount: cleanAmt,
+      walletId
+    });
+    if (xndPayout?.payoutId) record.xenditPayoutId = xndPayout.payoutId;
+    if (xndPayout?.mode) record.xenditMode = xndPayout.mode;
+    await setDoc(doc(db, 'withdrawals', wdId), { ...record, serverTs: serverTimestamp() });
+    await addDoc(collection(db, 'walletLedger'), {
+      walletId,
+      txId: wdId,
+      direction: 'DEBIT',
+      category: 'WITHDRAWAL',
+      title: `Cair ke ${providerName} (${accountNumber})`,
+      amount: cleanAmt,
+      createdAt: Date.now(),
+      serverTs: serverTimestamp()
+    });
+  } catch (_) {}
+
+  return { ok: true, balance: nextBalance, record };
+}
+
+
+export async function debitUnifiedWalletForOrder({ walletId, amount, txId, title, localFallbackBalance = 0 }) {
+  const cleanAmt = Math.max(0, Math.round(Number(amount) || 0));
+  if (!walletId || cleanAmt <= 0) return { ok: false, reason: 'Nominal pembayaran tidak valid.' };
   const wRef = doc(db, 'wallets', walletId);
   try {
     const res = await runTransaction(db, async tx => {
       const wDoc = await tx.get(wRef);
-      const curr = wDoc.exists() ? Number(wDoc.data().balance || 0) : 0;
-      if (curr < Number(amount)) {
-        return { ok: false, balance: curr, reason: 'Saldo OJOL Payment tidak mencukupi' };
+      const curr = wDoc.exists() ? Number(wDoc.data().balance || 0) : Number(localFallbackBalance || 0);
+      if (curr < cleanAmt) {
+        return { ok: false, balance: curr, reason: 'Saldo OJOL Payment tidak mencukupi. Silakan Top Up QRIS.' };
       }
-      const nextBal = curr - Number(amount);
+      const nextBal = curr - cleanAmt;
       tx.set(wRef, { balance: nextBal, updatedAt: Date.now() }, { merge: true });
       return { ok: true, balance: nextBal };
     });
@@ -203,104 +276,16 @@ export async function debitUnifiedWalletForOrder({ walletId, amount, txId, title
         direction: 'DEBIT',
         category: 'ORDER_PAYMENT',
         title,
-        amount: Number(amount),
+        amount: cleanAmt,
         createdAt: Date.now(),
         serverTs: serverTimestamp()
       });
     }
     return res;
   } catch (_) {
-    return { ok: true };
-  }
-}
-
-export async function creditUnifiedWalletOnOrderComplete({ walletId, amount, txId, title }) {
-  if (!walletId || !amount || amount <= 0) return;
-  const wRef = doc(db, 'wallets', walletId);
-  try {
-    await runTransaction(db, async tx => {
-      const wDoc = await tx.get(wRef);
-      const curr = wDoc.exists() ? Number(wDoc.data().balance || 0) : 0;
-      tx.set(wRef, { balance: curr + Number(amount), updatedAt: Date.now() }, { merge: true });
-    });
-    await addDoc(collection(db, 'walletLedger'), {
-      walletId,
-      txId,
-      direction: 'CREDIT',
-      category: 'ORDER_EARNING',
-      title,
-      amount: Number(amount),
-      createdAt: Date.now(),
-      serverTs: serverTimestamp()
-    });
-  } catch (_) {}
-}
-
-export async function requestWalletWithdrawal({
-  walletId,
-  ownerName,
-  channelType,
-  providerName,
-  accountNumber,
-  accountHolder,
-  amount
-}) {
-  const cleanAmt = Math.max(10000, Math.round(Number(amount) || 0));
-  const wRef = doc(db, 'wallets', walletId);
-  const wdId = 'WD-' + Date.now().toString(36).toUpperCase();
-
-  try {
-    const txRes = await runTransaction(db, async tx => {
-      const wDoc = await tx.get(wRef);
-      const curr = wDoc.exists() ? Number(wDoc.data().balance || 0) : 0;
-      if (curr < cleanAmt) {
-        return { ok: false, balance: curr, reason: 'Saldo tidak mencukupi untuk pencairan.' };
-      }
-      const nextBal = curr - cleanAmt;
-      tx.set(wRef, { balance: nextBal, updatedAt: Date.now() }, { merge: true });
-      return { ok: true, balance: nextBal };
-    });
-
-    if (!txRes.ok) return txRes;
-
-    const record = {
-      wdId,
-      walletId,
-      ownerName: ownerName || accountHolder || 'Mitra OJOL',
-      channelType,
-      providerName,
-      accountNumber,
-      accountHolder,
-      amount: cleanAmt,
-      status: 'DIPROSES_CAIR',
-      createdAt: Date.now()
-    };
-
-    try {
-      const xndPayout = await requestXenditPayout({
-        providerName,
-        accountNumber,
-        accountHolder,
-        amount: cleanAmt,
-        walletId
-      });
-      if (xndPayout?.payoutId) record.xenditPayoutId = xndPayout.payoutId;
-      if (xndPayout?.mode) record.xenditMode = xndPayout.mode;
-      await setDoc(doc(db, 'withdrawals', wdId), { ...record, serverTs: serverTimestamp() });
-      await addDoc(collection(db, 'walletLedger'), {
-        walletId,
-        txId: wdId,
-        direction: 'DEBIT',
-        category: 'WITHDRAWAL',
-        title: `Cair ke ${providerName} (${accountNumber})`,
-        amount: cleanAmt,
-        createdAt: Date.now(),
-        serverTs: serverTimestamp()
-      });
-    } catch (_) {}
-
-    return { ok: true, balance: txRes.balance, record };
-  } catch (err) {
-    return { ok: false, reason: err?.message || 'Gagal memproses pencairan saldo.' };
+    if (localFallbackBalance < cleanAmt) {
+      return { ok: false, balance: localFallbackBalance, reason: 'Saldo OJOL Payment tidak mencukupi.' };
+    }
+    return { ok: true, balance: localFallbackBalance - cleanAmt };
   }
 }

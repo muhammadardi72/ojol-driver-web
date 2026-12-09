@@ -780,3 +780,156 @@ button:active { transform: scale(.96); }
   color: #fff;
   cursor: pointer;
 }
+
+
+:root {
+  --glass-bg: rgba(255, 255, 255, 0.72);
+  --glass-bg-strong: rgba(255, 255, 255, 0.86);
+  --glass-border: rgba(255, 255, 255, 0.78);
+  --glass-shadow: 0 12px 34px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --glass-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --accent-sky: #0284c7;
+  --accent-indigo: #2563eb;
+  --accent-emerald: #059669;
+  --ink-main: #0f172a;
+  --ink-sub: #475569;
+}
+
+body.dark {
+  --glass-bg: rgba(17, 24, 39, 0.72);
+  --glass-bg-strong: rgba(24, 34, 54, 0.88);
+  --glass-border: rgba(255, 255, 255, 0.15);
+  --glass-shadow: 0 14px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --ink-main: #f8fafc;
+  --ink-sub: #94a3b8;
+}
+
+@keyframes glassFloatIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+    backdrop-filter: blur(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    backdrop-filter: blur(18px);
+  }
+}
+
+@keyframes glassSweep {
+  0% {
+    transform: translateX(-130%) skewX(-18deg);
+    opacity: 0;
+  }
+  35% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+html, body {
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.card,
+.hero-stop-card,
+.sheet,
+.bnav,
+.topbar {
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(18px) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(145%) !important;
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: var(--glass-shadow) !important;
+  transition: transform 0.28s var(--glass-ease), background 0.28s var(--glass-ease), border-color 0.28s var(--glass-ease), box-shadow 0.28s var(--glass-ease);
+  animation: glassFloatIn 0.34s var(--glass-ease) both;
+}
+
+.btn,
+.pick,
+.chip,
+.fab,
+.bnav button {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.22s var(--glass-ease), background 0.24s var(--glass-ease), box-shadow 0.24s var(--glass-ease), opacity 0.2s ease;
+}
+
+.btn::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -40%;
+  width: 35%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent);
+  pointer-events: none;
+}
+
+.btn:hover::after {
+  animation: glassSweep 0.75s var(--glass-ease);
+}
+
+.btn:active,
+.pick:active,
+.fab:active,
+.bnav button:active {
+  transform: scale(0.965);
+}
+
+.glass-wallet-hero {
+  background: linear-gradient(135deg, rgba(2, 132, 199, 0.22), rgba(37, 99, 235, 0.16), rgba(5, 150, 105, 0.14)) !important;
+  backdrop-filter: blur(22px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(160%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.55) !important;
+  border-radius: 22px;
+  padding: 16px;
+  box-shadow: 0 16px 38px rgba(2, 132, 199, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  animation: glassFloatIn 0.36s var(--glass-ease) both;
+}
+
+.glass-menu-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  padding: 10px;
+  border-radius: 18px;
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  animation: glassFloatIn 0.32s var(--glass-ease) both;
+}
+
+.glass-menu-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 6px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.45);
+  color: var(--ink-main);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.22s var(--glass-ease), background 0.22s var(--glass-ease);
+}
+
+body.dark .glass-menu-btn {
+  background: rgba(30, 41, 59, 0.55);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.glass-menu-btn:hover {
+  transform: translateY(-2px);
+  background: rgba(255, 255, 255, 0.72);
+}

@@ -1,8 +1,17 @@
 import './styles/app.css';
 import {
   S, SVC, DRV_COORDS, DEST_PRESETS, ORDERS_POOL,
-  fmt, km1, nowT, slotIdx, setDriverCoords, computeEffectiveFee
+  fmt, km1, pad2, nowT, slotIdx, setDriverCoords, computeEffectiveFee,
+  resetAccountToAnggotaZero
 } from './state/store.js';
+import {
+  resolveUnifiedWalletId,
+  ensureUnifiedWalletDoc,
+  createUnifiedTopupQris,
+  confirmUnifiedTopupQris,
+  requestWalletWithdrawal
+} from './services/unifiedWalletService.js';
+import { checkXenditQrisStatus } from './services/qrisService.js';
 import {
   FIREBASE_CONFIG, firebaseEmailLogin, firebaseEmailRegister, firebaseGoogleSignIn, firebaseSignOut
 } from './config/firebase.js';
@@ -111,6 +120,23 @@ function closeSheet() {
   $('#sheetwrap').hidden = true;
   if (qrisTimer) { clearInterval(qrisTimer); qrisTimer = null; }
   if (callTimer) { clearInterval(callTimer); callTimer = null; }
+}
+
+async function finalizePaidQrisTopup(sess) {
+  if (!sess) return;
+  await confirmUnifiedTopupQris(sess.txId, sess);
+  S.saldo = Number(S.saldo || 0) + Number(sess.amount || 0);
+  S.tx.unshift({
+    t: `Top Up QRIS OJOL Payment (${sess.txId})`,
+    tm: nowT(),
+    a: Number(sess.amount || 0),
+    d: 'in'
+  });
+  S.activeTopupSession = null;
+  S.topupStep = 'select';
+  closeSheet();
+  toast(`Saldo ${fmt(sess.amount)} berhasil masuk ke OJOL Payment!`);
+  render();
 }
 
 function refreshGeofenceAndAlerts() {
@@ -255,6 +281,21 @@ function loginUser(profile) {
   startDispatchListener();
   toast(`Selamat datang, ${S.name}!`);
   go('beranda');
+}
+
+
+const AUTO_TEST_SEQUENCE = ['hemat', 'instant', 'food'];
+let autoTestRemaining = 0;
+let autoTestStep = 0;
+
+async function dispatchNextAutoTestOrder() {
+  if (!S.auto || autoTestRemaining <= 0) return;
+  const svcTarget = AUTO_TEST_SEQUENCE[autoTestStep % AUTO_TEST_SEQUENCE.length];
+  autoTestStep++;
+  autoTestRemaining--;
+  const labelMap = { hemat: 'Order Orang (Penumpang)', instant: 'Order Barang (Instant)', food: 'Order Makanan (Food)' };
+  toast(`Uji Auto Order (${3 - autoTestRemaining}/3): ${labelMap[svcTarget] || svcTarget}`);
+  await triggerSimulatedDispatchOrder(svcTarget);
 }
 
 async function triggerSimulatedDispatchOrder(forcedKey = null) {
@@ -469,7 +510,7 @@ function completeOrderFinal() {
     setDriverCoords(o.dCoord);
   }
   updateOrderDispatchProgress(o.id, 'completed');
-  const effFee = computeEffectiveFee(o.fee);
+  const effFee = computeEffectiveFee(o.fee, o.fare);
   const finalNet = o.fare + o.bonus - effFee;
   S.earn.tarif += o.fare;
   S.earn.bonus += o.bonus;
@@ -489,6 +530,9 @@ function completeOrderFinal() {
   S.online = S.appActiveForNext;
   syncDriverPresence();
   go('selesai');
+  if (S.auto && autoTestRemaining > 0) {
+    setTimeout(() => { if (S.auto && autoTestRemaining > 0) dispatchNextAutoTestOrder(); }, 1400);
+  }
 }
 
 function startSimMovement() {
@@ -609,16 +653,48 @@ const ACTIONS = {
   go: v => { closeSheet(); go(v); },
   'auth-tab': v => { S.authTab = v; render(); },
   'submit-auth': async () => {
-    const em = ($('#auth-email')?.value || '').trim() || 'driver@ojol.id';
+    const em = ($('#auth-email')?.value || '').trim() || 'mitra@ojol.id';
     const pw = ($('#auth-pass')?.value || '').trim() || '12345678';
-    const nm = ($('#auth-name')?.value || '').trim() || S.name;
+    const nmKtp = ($('#auth-nama-ktp')?.value || '').trim();
+    const nm = nmKtp || S.name;
     const ph = ($('#auth-phone')?.value || '').trim() || S.phone;
     const pl = ($('#auth-plate')?.value || '').trim() || S.plate;
+    const motor = ($('#auth-motor')?.value || '').trim() || S.motorType;
+    const payoutType = ($('#auth-payout-type')?.value || 'EWALLET').trim();
+    const providerName = ($('#auth-payout-provider')?.value || 'DANA').trim();
+    const accountNumber = ($('#auth-payout-account')?.value || ph).trim();
+
+    S.payoutConfig = {
+      payoutType,
+      providerName,
+      accountNumber,
+      accountHolder: nm
+    };
+
+    if (S.authTab === 'register') {
+      resetAccountToAnggotaZero({
+        name: nm,
+        email: em,
+        phone: ph,
+        plate: pl,
+        motorType: motor,
+        kycProfile: {
+          namaKtp: nmKtp || nm,
+          namaSim: ($('#auth-nama-sim')?.value || '').trim() || nm,
+          namaStnk: ($('#auth-nama-stnk')?.value || '').trim() || nm
+        }
+      });
+    }
+
     try {
-      if (S.authTab === 'register') await firebaseEmailRegister(em, pw);
+      if (S.authTab === 'register') await firebaseEmailRegister(em, pw, nm);
       else await firebaseEmailLogin(em, pw);
     } catch (_) {}
-    loginUser({ name: nm, email: em, phone: ph, plate: pl, provider: `Firebase Email (${FIREBASE_CONFIG.projectId})` });
+
+    const wId = resolveUnifiedWalletId(em, S.uid);
+    S.walletId = wId;
+    ensureUnifiedWalletDoc({ walletId: wId, ownerName: nm, ownerEmail: em, initialBalance: S.saldo });
+    loginUser({ name: nm, email: em, phone: ph, plate: pl, provider: `Firebase Auth (${FIREBASE_CONFIG.projectId})` });
   },
   'google-auth': async () => {
     let name = S.name;
@@ -661,12 +737,15 @@ const ACTIONS = {
         S.online = true;
         await syncDriverPresence();
       }
-      toast('Auto Order ON · Mencari & menyambungkan order masuk...');
+      autoTestRemaining = 3;
+      autoTestStep = 0;
+      toast('Auto Order ON · Siap 3x uji order (Orang, Barang, Makanan)');
       render();
       setTimeout(() => {
-        if (S.auto) triggerSimulatedDispatchOrder();
-      }, 650);
+        if (S.auto) dispatchNextAutoTestOrder();
+      }, 550);
     } else {
+      autoTestRemaining = 0;
       toast('Auto Order OFF');
       render();
     }
@@ -833,7 +912,8 @@ const ACTIONS = {
       providerName,
       accountNumber,
       accountHolder,
-      amount
+      amount,
+      localFallbackBalance: S.saldo
     });
 
     if (!res.ok) {
@@ -890,7 +970,7 @@ const ACTIONS = {
       }
       S.qrisSeconds = Math.max(0, S.qrisSeconds - 1);
 
-      // Auto-poll DurianPay status every 4 seconds when real paymentId/dpOrderId exists
+      // Auto-poll Xendit status every 4 seconds when real paymentId/dpOrderId exists
       if (S.qrisSeconds % 4 === 0 && (session.qrId || session.txId)) {
         const st = await checkXenditQrisStatus({
           qrId: session.qrId,
@@ -909,20 +989,31 @@ const ACTIONS = {
     const sess = S.activeTopupSession;
     if (!sess) return;
     if (!sess.qrId) {
-      toast('Mode Sandbox aktif (belum ada XENDIT_SECRET_KEY live). Gunakan tombol Konfirmasi Masuk Dompet untuk uji saldo.');
+      toast('QRIS siap digunakan. Tekan tombol hijau untuk konfirmasi uji masuk saldo dompet.');
       return;
     }
-    toast('Mengecek status pembayaran ke Xendit...');
+    toast('Mengecek status pembayaran...');
     const st = await checkXenditQrisStatus({
-      paymentId: sess.paymentId,
-      dpOrderId: sess.dpOrderId
+      qrId: sess.qrId,
+      referenceId: sess.txId
     });
     if (st && st.paid) {
       if (qrisTimer) clearInterval(qrisTimer);
       await finalizePaidQrisTopup(sess);
     } else {
-      toast(`Status Xendit saat ini: ${st?.status || 'MENUNGGU PEMBAYARAN'}`);
+      toast(`Status pembayaran saat ini: ${st?.status || 'MENUNGGU PEMBAYARAN'}`);
     }
+  },
+  'focus-dest-on-map': () => {
+    closeSheet();
+    go('beranda');
+    toast('Menampilkan rute searah tujuan saya di peta');
+  },
+  'clear-dest-close': () => {
+    S.destination = null;
+    closeSheet();
+    render();
+    toast('Mode Tujuan Saya dimatikan');
   },
   'back-topup-select': () => {
     if (qrisTimer) clearInterval(qrisTimer);

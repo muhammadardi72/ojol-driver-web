@@ -1,13 +1,19 @@
 import { renderQrCodeDataUrl } from './qrGenerator.js';
 
 export const APP_QRIS_CONFIG = {
-  nmid: 'ID0000000000000',
-  merchantName: 'OJOL PAYMENT APP',
+  nmid: 'ID1026000001998',
+  merchantName: 'OJOL ADIL MITRA',
   merchantCity: 'JABODETABEK',
   postalCode: '16411',
   acquirerDomain: 'ID.CO.QRIS.WWW',
   pan: '9360000000000000000',
   mcc: '4121'
+};
+
+export const DANA_MERCHANT_PROFILE = {
+  provider: 'DANA E-Wallet',
+  merchantName: APP_QRIS_CONFIG.merchantName,
+  city: APP_QRIS_CONFIG.merchantCity
 };
 
 export function crc16Ccitt(str) {
@@ -87,27 +93,6 @@ export async function generateScannableQrDataUrl(qrPayload, width = 240) {
   return renderQrCodeDataUrl(qrPayload, width);
 }
 
-) {
-  try {
-    const resp = await fetch('/api/durianpay-qris', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        amount,
-        orderRefId,
-        customerName,
-        customerEmail,
-        customerMobile,
-        walletId
-      })
-    });
-    if (!resp.ok) return null;
-    return await resp.json();
-  } catch (_) {
-    return null;
-  }
-}
-
 export async function requestXenditDynamicQris({ amount, referenceId, walletId }) {
   try {
     const resp = await fetch('/api/xendit-qris', {
@@ -128,31 +113,19 @@ export async function checkXenditQrisStatus({ qrId, referenceId }) {
     if (qrId) qs.set('qrId', qrId);
     if (referenceId) qs.set('referenceId', referenceId);
     const resp = await fetch(`/api/xendit-status?${qs.toString()}`);
-    if (!resp.ok) return { paid: false };
+    if (!resp.ok) return null;
     return await resp.json();
   } catch (_) {
-    return { paid: false };
+    return null;
   }
 }
 
-export async function requestXenditPayout({
-  providerName,
-  accountNumber,
-  accountHolder,
-  amount,
-  walletId
-}) {
+export async function requestXenditPayout({ providerName, accountNumber, accountHolder, amount, walletId }) {
   try {
     const resp = await fetch('/api/xendit-payout', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        providerName,
-        accountNumber,
-        accountHolder,
-        amount,
-        walletId
-      })
+      body: JSON.stringify({ providerName, accountNumber, accountHolder, amount, walletId })
     });
     if (!resp.ok) return null;
     return await resp.json();

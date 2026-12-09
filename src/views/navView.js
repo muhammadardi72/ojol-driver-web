@@ -153,7 +153,7 @@ function renderBatchCheckScreen(o, wp, isCashOrder, collectTotal) {
 export function renderNavView() {
   const o = S.order;
   if (!o) return '';
-  const effectiveFee = computeEffectiveFee(o.fee);
+  const effectiveFee = computeEffectiveFee(o.fee, o.fare);
   const netIncome = o.fare + o.bonus - effectiveFee;
   const isCashOrder = o.payFixed === 'cash';
   const collectTotal = o.fare + effectiveFee;
