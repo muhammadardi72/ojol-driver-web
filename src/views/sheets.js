@@ -1,30 +1,8 @@
 import { S, DRV_COORDS, TIERS, fmt, km1, pad2, getCurrentTier, computeEffectiveFee } from '../state/store.js';
-import { renderQrisSvg, DANA_MERCHANT_PROFILE } from '../services/qrisService.js';
+import { DANA_MERCHANT_PROFILE } from '../services/qrisService.js';
 import { ic } from './icons.js';
 
 export const SHEETS = {
-
-  'fair-charter'() {
-    return `
-      <div class="between-h">
-        <h3>Piagam Keadilan Ekosistem</h3>
-        <span class="chip ok">95%+ Hak Mitra</span>
-      </div>
-      <div class="hero-stop-card">
-        <b>1. Potongan Platform Maksimal 5% (Bukan 20%–30%)</b>
-        <div class="sm muted">95% hingga 97,5% tarif perjalanan langsung menjadi hak mitra. Tip pelanggan 100% milik mitra tanpa potongan sepeser pun.</div>
-      </div>
-      <div class="hero-stop-card">
-        <b>2. Bebas Tolak Order Tanpa Penalti & Tanpa Anyep Buatan</b>
-        <div class="sm muted">Mitra punya kendali penuh memilih jarak dan layanan. Tidak ada penurunan prioritas atau hukuman algoritma karena menolak order yang tidak sesuai.</div>
-      </div>
-      <div class="hero-stop-card">
-        <b>3. Bukti Foto & Audit Trail Anti-Manipulasi</b>
-        <div class="sm muted">Setiap serah terima makanan/barang tercatat dengan stempel waktu, koordinat, dan kode acak agar mitra terlindungi dari klaim sepihak.</div>
-      </div>
-      <button class="btn" data-act="close">Mengerti & Lanjutkan</button>
-    `;
-  },
 
   'dest-direction'() {
     const dest = S.destination;
@@ -231,7 +209,6 @@ export const SHEETS = {
       </div>
     `;
   },
-
   topup() {
     const opts = [10000, 25000, 50000, 100000, 250000];
     if (S.topupStep === 'qr') {
@@ -239,44 +216,37 @@ export const SHEETS = {
       const ss = pad2(S.qrisSeconds % 60);
       const sess = S.activeTopupSession;
       const qrImg = sess?.qrImageDataUrl || '';
-      const isLiveDp = sess?.isRealScannable;
       return `
       <div class="between-h">
-        <h3>Scan QRIS Xendit</h3>
-        <span class="chip ${isLiveDp ? 'ok' : 'sun'}">${isLiveDp ? 'QRIS Xendit Aktif' : 'Sandbox Preview'}</span>
+        <h3>Kode QRIS OJOL Payment</h3>
+        <span class="chip ok">QRIS Dinamis Aktif</span>
       </div>
       <div class="qris-box">
         <div class="between-h" style="width:100%">
-          <b style="font-size:13px">OJOL PAYMENT · ${sess?.txId || 'QRIS'}</b>
-          <span class="chip sun num">Batas ${mm}:${ss}</span>
+          <b style="font-size:13px">${sess?.merchantName || 'OJOL PAYMENT'} · ${sess?.txId || 'QRIS'}</b>
+          <span class="chip sun num">${mm}:${ss}</span>
         </div>
         ${qrImg
-          ? `<img src="${qrImg}" alt="Kode QRIS Xendit" style="width:220px;height:220px;border-radius:12px;border:1px solid #e2e8f0;background:#fff;padding:6px" />`
-          : `<div class="sm muted" style="padding:36px 0">Membuat kode QRIS...</div>`
+          ? `<img src="${qrImg}" alt="Kode QRIS" style="width:224px;height:224px;border-radius:12px;border:1px solid #e2e8f0;background:#fff;padding:6px" />`
+          : `<div class="sm muted" style="padding:36px 0">QRIS siap</div>`
         }
         <div style="font-weight:900;font-size:20px" class="num">${fmt(sess?.amount || S.topupAmt)}</div>
-        <div class="sm" style="color:#475569;text-align:center">
-          ${isLiveDp
-            ? 'Scan QR di atas lewat M-Banking / DANA / OVO / GoPay. Saldo OJOL Payment otomatis masuk setelah pembayaran terdeteksi.'
-            : 'Mode Sandbox: Pasang XENDIT_SECRET_KEY di Vercel untuk menghasilkan QRIS asli yang bisa di-scan.'}
-        </div>
+        <div class="sm" style="color:#475569;text-align:center">Scan QRIS menggunakan aplikasi pembayaran lalu konfirmasi masuk dompet.</div>
       </div>
-      <button class="btn blue" data-act="check-xendit-status">${ic('check', 16)} Cek Status Pembayaran Otomatis</button>
-      <button class="btn green" data-act="confirm-topup-qris">${ic('check', 16)} Konfirmasi Masuk Dompet (Simulasi Bayar)</button>
+      <button class="btn green" data-act="confirm-topup-qris">${ic('check', 16)} Konfirmasi Masuk Dompet</button>
       <button class="btn ghost" data-act="back-topup-select">Ganti Nominal</button>`;
     }
     return `
     <div class="between-h">
-      <h3>Top Up OJOL Payment</h3>
-      <span class="chip blue">Xendit QRIS</span>
+      <h3>Top Up Saldo</h3>
+      <span class="chip blue">QRIS</span>
     </div>
-    <div class="sm muted">Pilih nominal cepat atau ketik nominal top-up sendiri:</div>
     <div class="chips">${opts.map(v => `<button class="pick ${S.topupAmt === v ? 'on' : ''}" data-act="pick-topup" data-v="${v}">${fmt(v)}</button>`).join('')}</div>
     <div class="field" style="margin-top:8px">
-      <label>Atau Ketik Nominal Sendiri (Min. Rp 1.500)</label>
+      <label>Nominal Lain (Min. Rp 1.500)</label>
       <input class="inp num" id="custom-topup-amt" type="number" min="1500" step="500" value="${S.topupAmt}">
     </div>
-    <button class="btn" data-act="generate-qris">Buat Kode QRIS Xendit (${fmt(S.topupAmt)})</button>`;
+    <button class="btn" data-act="generate-qris">Buat Kode QRIS (${fmt(S.topupAmt)})</button>`;
   },
 
   tiers() {

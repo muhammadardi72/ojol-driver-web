@@ -216,20 +216,21 @@ export function initHomeLeaflet(puckHtml) {
     homeLayerGroup.clearLayers();
 
     if (S.heat) {
-      const b = homeMap.getBounds().pad(0.45);
+      const b = homeMap.getBounds().pad(0.6);
       const zNow = homeMap.getZoom();
-      const radiusMeters = Math.max(220, Math.min(1400, 950 * Math.pow(1.35, 15 - zNow)));
+      const pxSize = Math.max(96, Math.min(280, Math.round(175 * Math.pow(1.16, zNow - 14))));
       JABODETABEK_HEAT_HUBS.filter(z => b.contains(z.c)).forEach(z => {
-        const fill = z.v === 'hot' ? '#0EA5E9' : '#10B981';
-        L.circle(z.c, {
-          radius: radiusMeters,
-          color: fill,
-          weight: 1,
-          opacity: 0.3,
-          fillColor: fill,
-          fillOpacity: z.v === 'hot' ? 0.22 : 0.16,
-          interactive: false
-        }).addTo(homeLayerGroup);
+        const isHot = z.v === 'hot';
+        const grad = isHot
+          ? 'radial-gradient(circle, rgba(239,68,68,0.62) 0%, rgba(249,115,22,0.42) 38%, rgba(250,204,21,0.18) 65%, rgba(250,204,21,0) 100%)'
+          : 'radial-gradient(circle, rgba(249,115,22,0.46) 0%, rgba(250,204,21,0.28) 45%, rgba(16,185,129,0.12) 72%, rgba(16,185,129,0) 100%)';
+        const heatIcon = L.divIcon({
+          className: 'heat-blend-blob',
+          html: `<div style="width:${pxSize}px;height:${pxSize}px;border-radius:50%;background:${grad};filter:blur(14px);transform:translate(-50%,-50%);"></div>`,
+          iconSize: [0, 0],
+          iconAnchor: [0, 0]
+        });
+        L.marker(z.c, { icon: heatIcon, interactive: false, zIndexOffset: -200 }).addTo(homeLayerGroup);
       });
     }
 

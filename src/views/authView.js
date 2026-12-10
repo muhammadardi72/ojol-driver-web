@@ -1,13 +1,12 @@
 import { S } from '../state/store.js';
-import { FIREBASE_CONFIG } from '../config/firebase.js';
 import { logo, googleSvg, ic } from './icons.js';
 
 function docUploadBox(key, label, dataUrl) {
   return `
     <div class="kyc-doc-box ${dataUrl ? 'has-img' : ''}">
-      <div class="between-h" style="gap:6px">
+      <div class="between-h" style="gap:4px">
         <span class="sm"><b>${label}</b></span>
-        <span class="chip ${dataUrl ? 'ok' : 'sun'}" style="font-size:10px;padding:2px 7px">${dataUrl ? 'Terupload ✓' : 'Wajib Foto'}</span>
+        <span class="chip ${dataUrl ? 'ok' : 'sun'}" style="font-size:10px;padding:2px 6px">${dataUrl ? 'OK' : 'Wajib'}</span>
       </div>
       ${dataUrl ? `
         <div class="kyc-thumb-wrap">
@@ -17,7 +16,7 @@ function docUploadBox(key, label, dataUrl) {
       ` : `
         <label class="kyc-pick-btn">
           ${ic('camera', 14)}
-          <span>Pilih / Foto ${label}</span>
+          <span>Foto ${label}</span>
           <input type="file" accept="image/*" capture="environment" data-kyc-file="${key}" style="display:none" />
         </label>
       `}
@@ -27,114 +26,108 @@ function docUploadBox(key, label, dataUrl) {
 
 export function renderAuthView() {
   const kp = S.kycProfile || {};
+  const isReg = S.authTab === 'register';
+  const step = S.authStep || 1;
+  const allVerified = !!(kp.fotoKtpUrl && kp.fotoSimUrl && kp.fotoStnkUrl && kp.fotoWajahUrl);
+
   return `
   <div class="auth-wrap">
     <div style="text-align:center">
-      <div style="display:inline-flex">${logo(34)}</div>
-      <div style="font-weight:800;font-size:17px;margin-top:6px">Portal Mitra Pengemudi</div>
-      <div class="sm muted">Akun baru otomatis mulai dari <b>Rp 0</b> & title <b>Anggota</b> · Firebase: <b>${FIREBASE_CONFIG.projectId}</b></div>
+      <div style="display:inline-flex;justify-content:center">${logo(48)}</div>
+      <div class="sm muted" style="margin-top:8px">Mulai dari <b>Rp 0</b> · Potongan <b>8%–10%</b></div>
     </div>
 
     <div class="card">
-      <button class="btn google" data-act="google-auth" style="margin-bottom:10px">
-        ${googleSvg()}
-        <span>${S.authTab === 'login' ? 'Masuk dengan Google' : 'Daftar dengan Google'}</span>
-      </button>
-
-      <div class="divider">atau pakai email & kata sandi</div>
-
-      <div class="auth-tabs" style="margin-top:8px">
-        <button class="auth-tab ${S.authTab === 'login' ? 'on' : ''}" data-act="auth-tab" data-v="login">Masuk (Login)</button>
-        <button class="auth-tab ${S.authTab === 'register' ? 'on' : ''}" data-act="auth-tab" data-v="register">Daftar Mitra Baru</button>
+      <div class="auth-tabs" style="margin-bottom:12px">
+        <button class="auth-tab ${!isReg ? 'on' : ''}" data-act="auth-tab" data-v="login">Masuk</button>
+        <button class="auth-tab ${isReg ? 'on' : ''}" data-act="auth-tab" data-v="register">Daftar Mitra</button>
       </div>
 
-      <div style="margin-top:11px">
-        ${S.authTab === 'register' ? `
-          <div class="field"><label>Nama Sesuai KTP</label><input class="inp" id="auth-nama-ktp" type="text" placeholder="Nama lengkap sesuai KTP" value="${kp.namaKtp || ''}"></div>
-          <div class="row" style="gap:7px">
-            <div class="field grow"><label>Nama Sesuai SIM</label><input class="inp" id="auth-nama-sim" type="text" placeholder="Nama sesuai SIM C" value="${kp.namaSim || ''}"></div>
-            <div class="field grow"><label>Nama Sesuai STNK</label><input class="inp" id="auth-nama-stnk" type="text" placeholder="Nama sesuai STNK" value="${kp.namaStnk || ''}"></div>
-          </div>
-          <div class="row" style="gap:7px">
-            <div class="field grow"><label>Nomor HP / WA</label><input class="inp" id="auth-phone" type="tel" placeholder="0812xxxx" value="${S.phone || ''}"></div>
-            <div class="field grow"><label>Plat Nomor</label><input class="inp" id="auth-plate" type="text" placeholder="Contoh: B 3797 ESK" value="${S.plate || ''}"></div>
-          </div>
-          <div class="field">
-            <label>Jenis Motor</label>
-            <input class="inp" id="auth-motor" type="text" placeholder="Contoh: Honda Supra X 125 FI / Vario 125 / NMAX" value="${S.motorType || ''}">
-          </div>
-
-          <div class="kyc-grid-3">
-            ${docUploadBox('fotoSimUrl', 'Foto SIM', kp.fotoSimUrl)}
-            ${docUploadBox('fotoKtpUrl', 'Foto KTP', kp.fotoKtpUrl)}
-            ${docUploadBox('fotoStnkUrl', 'Foto STNK', kp.fotoStnkUrl)}
-          </div>
-        ` : ''}
-        
-          <div class="card" style="padding:10px;margin-bottom:10px;background:rgba(10,132,255,0.05)">
-            <div class="between-h" style="margin-bottom:6px">
-              <span class="sm"><b>Tujuan Pencairan Dana Awal (Konsisten)</b></span>
-              <span class="chip blue" style="font-size:10px">Wajib 1 Tujuan</span>
-            </div>
-            <div class="field" style="margin-bottom:8px">
-              <label>Jenis Tujuan Pencairan</label>
-              <select class="inp" id="auth-payout-type">
-                <option value="EWALLET" selected>E-Wallet (Utama: DANA)</option>
-                <option value="BANK">Rekening Bank (Bank Besar & Bank Daerah / BPD)</option>
-              </select>
-            </div>
-            <div class="field" style="margin-bottom:8px">
-              <label>Pilih E-Wallet atau Bank (Termasuk Bank Daerah)</label>
-              <select class="inp" id="auth-payout-provider">
-                <optgroup label="E-Wallet (Rekomendasi: DANA)">
-                  <option value="DANA" selected>DANA</option>
-                  <option value="OVO">OVO</option>
-                  <option value="GoPay">GoPay</option>
-                </optgroup>
-                <optgroup label="Bank Nasional / ATM">
-                  <option value="BCA">BCA</option>
-                  <option value="BRI">BRI</option>
-                  <option value="Mandiri">Mandiri</option>
-                  <option value="BNI">BNI</option>
-                  <option value="BSI">BSI</option>
-                  <option value="CIMB Niaga">CIMB Niaga</option>
-                </optgroup>
-                <optgroup label="Bank Daerah (BPD)">
-                  <option value="Bank DKI">Bank DKI</option>
-                  <option value="Bank BJB (Jabar Banten)">Bank BJB (Jabar Banten)</option>
-                  <option value="Bank Jateng">Bank Jateng</option>
-                  <option value="Bank Jatim">Bank Jatim</option>
-                  <option value="Bank BPD DIY">Bank BPD DIY</option>
-                  <option value="Bank Sumut">Bank Sumut</option>
-                  <option value="Bank Nagari (Sumbar)">Bank Nagari (Sumbar)</option>
-                  <option value="Bank Riau Kepri Syariah">Bank Riau Kepri Syariah</option>
-                  <option value="Bank Sumsel Babel">Bank Sumsel Babel</option>
-                  <option value="Bank Lampung">Bank Lampung</option>
-                  <option value="Bank Kalsel">Bank Kalsel</option>
-                  <option value="Bank Kaltimtara">Bank Kaltimtara</option>
-                  <option value="Bank Kalbar">Bank Kalbar</option>
-                  <option value="Bank Kalteng">Bank Kalteng</option>
-                  <option value="Bank Sulselbar">Bank Sulselbar</option>
-                  <option value="Bank SulutGo">Bank SulutGo</option>
-                  <option value="Bank NTB Syariah">Bank NTB Syariah</option>
-                  <option value="Bank BPD Bali">Bank BPD Bali</option>
-                  <option value="Bank Papua">Bank Papua</option>
-                </optgroup>
-              </select>
-            </div>
-            <div class="field" style="margin-bottom:0">
-              <label>Nomor HP E-Wallet (jika DANA/OVO/GoPay) atau Nomor Rekening Bank</label>
-              <input class="inp" id="auth-payout-account" type="text" placeholder="Contoh: 0812xxxxxxxx (DANA) atau no. rekening bank">
-            </div>
-          </div>
-
-        <div class="field"><label>Email Mitra</label><input class="inp" id="auth-email" type="email" placeholder="mitra@ojol.id" value="${S.email || ''}"></div>
+      ${!isReg ? `
+        <div class="field"><label>Email</label><input class="inp" id="auth-email" type="email" placeholder="email@contoh.com" value="${S.email || ''}"></div>
         <div class="field"><label>Kata Sandi</label><input class="inp" id="auth-pass" type="password" placeholder="Minimal 6 karakter" value=""></div>
-
-        <button class="btn" data-act="submit-auth">
-          ${S.authTab === 'login' ? 'Masuk ke Akun Mitra' : 'Daftar Akun (Mulai Anggota · Rp 0)'}
+        <button class="btn" data-act="submit-auth">Masuk</button>
+        <div class="divider">atau</div>
+        <button class="btn google" data-act="google-auth">
+          ${googleSvg()}
+          <span>Lanjut dengan Google</span>
         </button>
-      </div>
+      ` : step === 1 ? `
+        <div class="between-h" style="margin-bottom:8px">
+          <span class="sm"><b>Tahap 1 dari 2 · Data & Pencairan</b></span>
+          <span class="chip blue">Langkah 1/2</span>
+        </div>
+        <div class="field"><label>Nama Sesuai KTP</label><input class="inp" id="auth-nama-ktp" type="text" placeholder="Nama lengkap sesuai KTP" value="${kp.namaKtp || ''}"></div>
+        <div class="row" style="gap:7px">
+          <div class="field grow"><label>Nama SIM</label><input class="inp" id="auth-nama-sim" type="text" placeholder="Nama di SIM" value="${kp.namaSim || ''}"></div>
+          <div class="field grow"><label>Nama STNK</label><input class="inp" id="auth-nama-stnk" type="text" placeholder="Nama di STNK" value="${kp.namaStnk || ''}"></div>
+        </div>
+        <div class="row" style="gap:7px">
+          <div class="field grow"><label>No. HP / WA</label><input class="inp" id="auth-phone" type="tel" placeholder="08xxxxxxxxxx" value="${S.phone || ''}"></div>
+          <div class="field grow"><label>Plat Nomor</label><input class="inp" id="auth-plate" type="text" placeholder="Contoh: B 3797 ESK" value="${S.plate || ''}"></div>
+        </div>
+        <div class="field"><label>Jenis Motor</label><input class="inp" id="auth-motor" type="text" placeholder="Contoh: Honda Supra X 125 FI" value="${S.motorType || ''}"></div>
+        <div class="row" style="gap:7px">
+          <div class="field grow">
+            <label>Tujuan Cair</label>
+            <select class="inp" id="auth-payout-provider">
+              <option value="DANA" ${S.payoutConfig?.providerName === 'DANA' ? 'selected' : ''}>DANA</option>
+              <option value="OVO" ${S.payoutConfig?.providerName === 'OVO' ? 'selected' : ''}>OVO</option>
+              <option value="GoPay" ${S.payoutConfig?.providerName === 'GoPay' ? 'selected' : ''}>GoPay</option>
+              <option value="BCA" ${S.payoutConfig?.providerName === 'BCA' ? 'selected' : ''}>BCA</option>
+              <option value="BRI" ${S.payoutConfig?.providerName === 'BRI' ? 'selected' : ''}>BRI</option>
+              <option value="Mandiri" ${S.payoutConfig?.providerName === 'Mandiri' ? 'selected' : ''}>Mandiri</option>
+              <option value="Bank BJB (Jabar Banten)" ${S.payoutConfig?.providerName === 'Bank BJB (Jabar Banten)' ? 'selected' : ''}>Bank BJB</option>
+              <option value="Bank DKI" ${S.payoutConfig?.providerName === 'Bank DKI' ? 'selected' : ''}>Bank DKI</option>
+              <option value="Bank Jateng" ${S.payoutConfig?.providerName === 'Bank Jateng' ? 'selected' : ''}>Bank Jateng</option>
+              <option value="Bank Jatim" ${S.payoutConfig?.providerName === 'Bank Jatim' ? 'selected' : ''}>Bank Jatim</option>
+            </select>
+          </div>
+          <div class="field grow">
+            <label>No. Rekening / E-Wallet</label>
+            <input class="inp" id="auth-payout-account" type="text" placeholder="08xxxx / No. Rek" value="${S.payoutConfig?.accountNumber || ''}">
+          </div>
+        </div>
+        <div class="field"><label>Email</label><input class="inp" id="auth-email" type="email" placeholder="email@contoh.com" value="${S.email || ''}"></div>
+        <div class="field"><label>Kata Sandi</label><input class="inp" id="auth-pass" type="password" placeholder="Minimal 6 karakter" value=""></div>
+        <button class="btn" data-act="next-auth-step">Lanjut Verifikasi Foto & Wajah →</button>
+      ` : `
+        <div class="between-h" style="margin-bottom:8px">
+          <span class="sm"><b>Tahap 2 dari 2 · Verifikasi Dokumen & Wajah</b></span>
+          <span class="chip ${allVerified ? 'ok' : 'sun'}">${allVerified ? 'Lengkap ✓' : 'Langkah 2/2'}</span>
+        </div>
+
+        <div class="kyc-grid-3">
+          ${docUploadBox('fotoKtpUrl', 'KTP', kp.fotoKtpUrl)}
+          ${docUploadBox('fotoSimUrl', 'SIM', kp.fotoSimUrl)}
+          ${docUploadBox('fotoStnkUrl', 'STNK', kp.fotoStnkUrl)}
+        </div>
+
+        <div class="face-verify-box ${kp.fotoWajahUrl ? 'ok' : ''}">
+          <div class="between-h">
+            <div>
+              <div class="sm"><b>Verifikasi Wajah (Selfie)</b></div>
+              <div class="sm muted">${kp.fotoWajahUrl ? 'Foto wajah tersimpan' : 'Ambil foto wajah untuk kecocokan KTP'}</div>
+            </div>
+            <label class="btn sm ${kp.fotoWajahUrl ? 'green' : 'ghost'}" style="width:auto">
+              ${ic('camera', 14)}
+              <span>${kp.fotoWajahUrl ? 'Ulangi Wajah' : 'Ambil Wajah'}</span>
+              <input type="file" accept="image/*" capture="user" data-kyc-file="fotoWajahUrl" style="display:none" />
+            </label>
+          </div>
+          ${kp.fotoWajahUrl ? `
+            <div class="face-preview-row">
+              <img src="${kp.fotoWajahUrl}" alt="Foto Wajah" />
+              <span class="chip ok">Wajah Terverifikasi ✓</span>
+            </div>
+          ` : ''}
+        </div>
+
+        <div class="row" style="gap:8px;margin-top:10px">
+          <button class="btn ghost" style="flex:1" data-act="prev-auth-step">← Kembali</button>
+          <button class="btn green" style="flex:2" data-act="submit-auth">Selesaikan Daftar (Mulai Rp 0)</button>
+        </div>
+      `}
     </div>
   </div>`;
 }

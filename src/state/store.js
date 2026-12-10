@@ -22,10 +22,10 @@ export function generateUniqueCode(prefix = 'OF') {
 }
 
 export const TIERS = [
-  { name: 'Anggota', minOrders: 0, minHours: 0, minWin: 0, feeDiscountPct: 0, maxPlatformPct: 5.0, bonusText: '95% Tarif Utuh untuk Mitra · Potongan Platform Maks. 5% · 0% Penalti Tolak Order' },
-  { name: 'Pengelana', minOrders: 150, minHours: 170, minWin: 0, feeDiscountPct: 20, maxPlatformPct: 4.0, bonusText: '96% Tarif Utuh untuk Mitra · Potongan Platform 4% + Insentif Harian Rp 25.000' },
-  { name: 'Kesatria', minOrders: 450, minHours: 480, minWin: 0, feeDiscountPct: 35, maxPlatformPct: 3.25, bonusText: '96,75% Tarif Utuh untuk Mitra · Potongan Platform 3,25% + Dana Sehat Mingguan' },
-  { name: 'Panglima', minOrders: 1000, minHours: 1050, minWin: 0, feeDiscountPct: 50, maxPlatformPct: 2.5, bonusText: '97,5% Tarif Utuh untuk Mitra · Potongan Platform 2,5% + Bagi Hasil Koperasi' }
+  { name: 'Anggota', minOrders: 0, minHours: 0, minWin: 0, feeDiscountPct: 0, maxPlatformPct: 10.0, bonusText: 'Potongan platform 10%' },
+  { name: 'Pengelana', minOrders: 150, minHours: 170, minWin: 0, feeDiscountPct: 10, maxPlatformPct: 9.0, bonusText: 'Potongan platform 9%' },
+  { name: 'Kesatria', minOrders: 450, minHours: 480, minWin: 0, feeDiscountPct: 15, maxPlatformPct: 8.5, bonusText: 'Potongan platform 8,5%' },
+  { name: 'Panglima', minOrders: 1000, minHours: 1050, minWin: 0, feeDiscountPct: 20, maxPlatformPct: 8.0, bonusText: 'Potongan platform 8%' }
 ];
 
 export const SVC = {
@@ -247,11 +247,12 @@ export const ORDERS_POOL = [
 
 export const S = {
   authed: false,
+  authStep: 1,
   authLoading: false,
   uid: '',
   walletId: '',
-  motorType: 'Honda Supra X 125 FI',
-  kycStatus: 'MENUNGGU_VERIFIKASI',
+  motorType: '',
+  kycStatus: 'BELUM_TERVERIFIKASI',
   kycProfile: {
     namaKtp: '',
     namaSim: '',
@@ -261,7 +262,9 @@ export const S = {
     noStnk: '',
     fotoSimUrl: '',
     fotoKtpUrl: '',
-    fotoStnkUrl: ''
+    fotoStnkUrl: '',
+    fotoWajahUrl: '',
+    wajahVerified: false
   },
   withdrawHistory: [],
   payoutConfig: {
@@ -272,8 +275,8 @@ export const S = {
   },
   activeTopupSession: null,
   destRouteInfo: null,
-  danaNmid: 'ID0000000000000',
-  danaMerchantName: 'OJOL PAYMENT APP',
+  danaNmid: 'ID1026000001998',
+  danaMerchantName: 'OJOL PAYMENT',
   danaMerchantCity: 'JABODETABEK',
   customerOrdersHistory: [],
   activeCustomerOrderId: null,
@@ -284,7 +287,7 @@ export const S = {
   mapStyle: 'osm-clean',
   mapEngine: 'osm-leaflet',
   gpsStreet: 'Jl. Raya Lenteng Agung, Jagakarsa',
-  gpsAccuracyM: 12,
+  gpsAccuracyM: 10,
   gpsLiveActive: false,
   gpsSpeedKmh: 0,
   networkOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
@@ -299,39 +302,35 @@ export const S = {
   incomingSec: 15,
   customerOrder: null,
   svcOn: { hemat: true, standar: true, food: true, instant: true },
-  name: 'Budi Santoso',
-  email: 'budi.driver@ojol.id',
-  phone: '0812-8890-4412',
-  plate: 'B 4821 KXZ',
-  rating: 4.9,
+  name: '',
+  email: '',
+  phone: '',
+  plate: '',
+  rating: 5.0,
   lifetimeOrders: 0,
   onlineHours: 0,
-  winRate: 78,
-  rates: { bike: { take: 88, cancel: 3 }, food: { take: 84, cancel: 4 }, instant: { take: 86, cancel: 2 } },
+  winRate: 0,
+  rates: { bike: { take: 90, cancel: 0 }, food: { take: 90, cancel: 0 }, instant: { take: 90, cancel: 0 } },
   radiusKm: 10,
   ringtone: 'pulse',
   smartTools: {
     sambarOtomatis: false,
-    tawarMandiri: true,
-    hematKomisi: true,
+    tawarMandiri: false,
+    hematKomisi: false,
     radarRamai: true,
     searahPulang: false
   },
-  unread: 2,
+  unread: 0,
   saldo: 0,
-  settlementCashToday: 96500,
-  settlementQrisToday: 188500,
+  settlementCashToday: 0,
+  settlementQrisToday: 0,
   auditTrail: [],
   earnPeriod: 'today',
   orders: 0,
-  earn: { tarif: 285000, bonus: 55500, tips: 18000, potongan: -12000 },
-  bySvc: { hemat: 110000, standar: 70000, food: 98500, instant: 68000 },
-  slots: [38500, 62000, 54500, 71000, 68500, 34000],
-  tx: [
-    { t: 'Order Food Double #8821 (QRIS)', d: 'Hari ini, 14:30', a: 36700, k: 'food' },
-    { t: 'Insentif Harian Pengelana', d: 'Hari ini, 12:15', a: 25000, k: 'gift' },
-    { t: 'Potongan Aplikasi', d: 'Hari ini, 10:45', a: -12500, k: 'ticket' }
-  ],
+  earn: { tarif: 0, bonus: 0, tips: 0, potongan: 0 },
+  bySvc: { hemat: 0, standar: 0, food: 0, instant: 0 },
+  slots: [0, 0, 0, 0, 0, 0],
+  tx: [],
   order: null,
   minimized: false,
   activeBatchTabIdx: 0,
@@ -351,7 +350,7 @@ export const S = {
   topupAmt: 50000,
   topupStep: 'select',
   qrisSeconds: 900,
-  chatMsgs: [{ from: 'them', text: 'Halo Kak, pesanan sudah sesuai aplikasi ya.', time: '14:31' }],
+  chatMsgs: [],
   callSec: 0,
   callMuted: false,
   callSpeaker: true,
@@ -377,15 +376,12 @@ export function getNextTier() {
 
 export function computeEffectiveFee(rawFee, grossFare = 0) {
   const tier = getCurrentTier();
-  const tierDiscount = tier.feeDiscountPct || 0;
-  const smartDiscount = S.smartTools.hematKomisi ? 10 : 0;
-  const totalDiscountPct = Math.min(50, tierDiscount + smartDiscount);
-  const discounted = Math.max(0, Math.round(rawFee * (1 - totalDiscountPct / 100)));
+  const maxPct = Math.min(10, Math.max(8, tier.maxPlatformPct || 10));
   if (grossFare > 0) {
-    const hardCap5Pct = Math.round(grossFare * ((tier.maxPlatformPct || 5) / 100));
-    return Math.min(discounted, hardCap5Pct);
+    return Math.round(grossFare * (maxPct / 100));
   }
-  return discounted;
+  const tierDiscount = tier.feeDiscountPct || 0;
+  return Math.max(0, Math.round(rawFee * (1 - tierDiscount / 100)));
 }
 
 export const earnTotal = () => {
@@ -401,12 +397,13 @@ export function resetAccountToAnggotaZero({ name, email, phone, plate, motorType
   S.orders = 0;
   S.lifetimeOrders = 0;
   S.onlineHours = 0;
-  S.winRate = 50;
-  S.earn = { tarif: 0, bonus: 0, potongan: 0 };
+  S.winRate = 0;
+  S.earn = { tarif: 0, bonus: 0, tips: 0, potongan: 0 };
   S.bySvc = { hemat: 0, standar: 0, food: 0, instant: 0 };
   S.slots = [0, 0, 0, 0, 0, 0];
   S.settlementQrisToday = 0;
   S.settlementCashToday = 0;
+  S.tx = [];
   if (name) S.name = name;
   if (email) S.email = email;
   if (phone) S.phone = phone;
@@ -414,7 +411,12 @@ export function resetAccountToAnggotaZero({ name, email, phone, plate, motorType
   if (motorType) S.motorType = motorType;
   if (kycProfile) {
     S.kycProfile = { ...S.kycProfile, ...kycProfile };
-    const hasAllDocs = !!(S.kycProfile.fotoSimUrl && S.kycProfile.fotoKtpUrl && S.kycProfile.fotoStnkUrl);
-    S.kycStatus = hasAllDocs ? 'TERVERIFIKASI_DOKUMEN' : 'MENUNGGU_FOTO_DOKUMEN';
+    const complete = !!(
+      S.kycProfile.fotoSimUrl &&
+      S.kycProfile.fotoKtpUrl &&
+      S.kycProfile.fotoStnkUrl &&
+      S.kycProfile.fotoWajahUrl
+    );
+    S.kycStatus = complete ? 'TERVERIFIKASI' : 'MENUNGGU_VERIFIKASI';
   }
 }

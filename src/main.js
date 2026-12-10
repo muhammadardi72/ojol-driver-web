@@ -651,7 +651,27 @@ function go(name) {
 
 const ACTIONS = {
   go: v => { closeSheet(); go(v); },
-  'auth-tab': v => { S.authTab = v; render(); },
+  'auth-tab': v => { S.authTab = v; S.authStep = 1; render(); },
+  'next-auth-step': () => {
+    const nmKtp = ($('#auth-nama-ktp')?.value || '').trim();
+    const ph = ($('#auth-phone')?.value || '').trim();
+    const pl = ($('#auth-plate')?.value || '').trim();
+    const motor = ($('#auth-motor')?.value || '').trim();
+    const providerName = ($('#auth-payout-provider')?.value || 'DANA').trim();
+    const accountNumber = ($('#auth-payout-account')?.value || ph).trim();
+    const em = ($('#auth-email')?.value || '').trim();
+    if (nmKtp) S.kycProfile.namaKtp = nmKtp;
+    if ($('#auth-nama-sim')?.value) S.kycProfile.namaSim = $('#auth-nama-sim').value.trim();
+    if ($('#auth-nama-stnk')?.value) S.kycProfile.namaStnk = $('#auth-nama-stnk').value.trim();
+    if (ph) S.phone = ph;
+    if (pl) S.plate = pl.toUpperCase();
+    if (motor) S.motorType = motor;
+    if (em) S.email = em;
+    S.payoutConfig = { ...(S.payoutConfig || {}), providerName, accountNumber, accountHolder: nmKtp || S.name };
+    S.authStep = 2;
+    render();
+  },
+  'prev-auth-step': () => { S.authStep = 1; render(); },
   'submit-auth': async () => {
     const em = ($('#auth-email')?.value || '').trim() || 'mitra@ojol.id';
     const pw = ($('#auth-pass')?.value || '').trim() || '12345678';
@@ -946,7 +966,7 @@ const ACTIONS = {
       return;
     }
 
-    toast('Menghubungkan ke Xendit & membuat kode QRIS...');
+
     const wId = resolveUnifiedWalletId(S.email, S.uid);
     const session = await createUnifiedTopupQris({
       walletId: wId,
@@ -961,29 +981,6 @@ const ACTIONS = {
     S.topupStep = 'qr';
     S.qrisSeconds = 900;
     openSheet('topup');
-
-    if (qrisTimer) clearInterval(qrisTimer);
-    qrisTimer = setInterval(async () => {
-      if (!S.sh || S.sh.name !== 'topup' || S.topupStep !== 'qr') {
-        clearInterval(qrisTimer);
-        return;
-      }
-      S.qrisSeconds = Math.max(0, S.qrisSeconds - 1);
-
-      // Auto-poll Xendit status every 4 seconds when real paymentId/dpOrderId exists
-      if (S.qrisSeconds % 4 === 0 && (session.qrId || session.txId)) {
-        const st = await checkXenditQrisStatus({
-          qrId: session.qrId,
-          referenceId: session.txId
-        });
-        if (st && st.paid) {
-          clearInterval(qrisTimer);
-          await finalizePaidQrisTopup(session);
-          return;
-        }
-      }
-      openSheet('topup');
-    }, 1000);
   },
   'check-xendit-status': async () => {
     const sess = S.activeTopupSession;
